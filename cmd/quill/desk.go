@@ -264,6 +264,7 @@ type desk struct {
 	policy         handoffPolicy
 	policyAt       time.Time
 	policyBusy     bool
+	launchPreset   func(localModelPreset)
 	localModels    []string
 	localBusy      bool
 	fetchLocal     func(host string) []localInfo

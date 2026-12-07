@@ -51,8 +51,21 @@ func (d *desk) saveLocalServers(list []localServerConf) {
 
 func (d *desk) applyLocalServers() {
 	var ss []session.LocalServer
+	used := map[string]bool{}
 	for _, c := range d.localServers() {
 		ss = append(ss, session.LocalServer{Name: c.Name, URL: c.URL, Key: c.Key})
+		used[c.Name] = true
+	}
+	for _, p := range d.localModelPresets() {
+		name := p.serverName()
+		if used[name] {
+			continue
+		}
+		ss = append(ss, session.LocalServer{Name: name, URL: p.URL, Key: p.Key})
+		used[name] = true
+		if p.Window > 0 {
+			d.localWindows[p.modelID()] = p.Window
+		}
 	}
 	session.SetLocalServers(ss)
 }
@@ -193,9 +206,12 @@ func ollamaContextCopy(host, tag string, k int) (string, error) {
 func (d *desk) localModelsDialog() {
 	host := session.OllamaHost()
 	box := container.NewVBox()
+	var dlg *dialog.CustomDialog
 	var fill func()
 	fill = func() {
 		box.Objects = nil
+		box.Add(d.localPresetPanel(fill, func() { dlg.Hide() }))
+		box.Add(widget.NewSeparator())
 		box.Add(boldLabel("Ollama"))
 		installed := map[string]bool{}
 		for _, m := range d.localModels {
@@ -312,7 +328,7 @@ func (d *desk) localModelsDialog() {
 		box.Refresh()
 	}
 	fill()
-	dlg := dialog.NewCustom("Local models", "Close", container.NewVScroll(box), d.win)
+	dlg = dialog.NewCustom("Local models", "Close", container.NewVScroll(box), d.win)
 	dlg.Resize(fyne.NewSize(820, 560))
 	dlg.Show()
 }
@@ -324,6 +340,11 @@ func (d *desk) saveLocalServer(oldName string, nc localServerConf) error {
 	u, err := url.Parse(nc.URL)
 	if nc.Name == "" || strings.ContainsAny(nc.Name, "/: ") || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("give a name without spaces, / or :, and an http(s) address")
+	}
+	for _, p := range d.localModelPresets() {
+		if nc.Name == p.serverName() {
+			return fmt.Errorf("%q is used by a saved model preset", nc.Name)
+		}
 	}
 	var list []localServerConf
 	for _, x := range d.localServers() {
