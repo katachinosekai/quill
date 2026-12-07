@@ -34,8 +34,8 @@ func TestSessionRestartKeepsTabTranscriptAndDraft(t *testing.T) {
 						return "Fresh fixture handoff", nil
 					}
 					return "Previous handoff", nil
-				case len(args) == 8 && args[1] == "continuation" && args[2] == "handoff" && args[3] == "save":
-					if strings.Contains(args[7], "verify the result") {
+				case len(args) == 7 && args[1] == "continuation" && args[2] == "handoff" && args[3] == "save" && args[5] == "--state":
+					if strings.Contains(args[6], "verify the result") {
 						saved.Store(true)
 						return "saved", nil
 					}
