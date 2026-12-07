@@ -33,6 +33,11 @@ func (d *desk) localPreset(model string) (localModelPreset, bool) {
 // acquireLocalPreset keeps discovery and a potentially long model load off the
 // UI thread. Closing the progress dialog abandons only this session's request.
 func (d *desk) acquireLocalPreset(p localModelPreset, done func(*localserver.Lease, error)) context.CancelFunc {
+	if d.swapping || d.restarting {
+		d.afterUI(0, func() { done(nil, errors.New("Quill Desktop is reloading")) })
+		return func() {}
+	}
+	d.localPresetStarts++
 	ctx, cancel := context.WithTimeout(context.Background(), localPresetStartup)
 	progress := dialog.NewCustom("Starting "+p.Name, "Cancel", widget.NewProgressBarInfinite(), d.win)
 	progress.SetOnClosed(cancel)
@@ -40,7 +45,9 @@ func (d *desk) acquireLocalPreset(p localModelPreset, done func(*localserver.Lea
 	go func() {
 		lease, err := d.localLauncher.Acquire(ctx, p.serverConfig())
 		d.do(func() {
-			cancelled := errors.Is(ctx.Err(), context.Canceled)
+			d.localPresetStarts--
+			defer d.trySwap()
+			cancelled := errors.Is(ctx.Err(), context.Canceled) || d.swapping || d.restarting
 			progress.Hide()
 			cancel()
 			if cancelled {

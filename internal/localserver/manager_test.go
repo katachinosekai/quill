@@ -77,6 +77,9 @@ func TestExternalReuseAndExactModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(second.Release)
+	if manager.HasManagedServers() {
+		t.Fatal("an external server should not block reload")
+	}
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("shared leases sent %d probes", got)
 	}
@@ -232,6 +235,9 @@ func TestManagedLifecycle(t *testing.T) {
 	if !second.Alive() {
 		t.Fatal("managed child stopped with a session still using it")
 	}
+	if !manager.HasManagedServers() {
+		t.Fatal("a managed child should block reload while leased")
+	}
 	second.Release()
 	if second.Alive() {
 		t.Fatal("released lease is alive")
@@ -246,6 +252,9 @@ func TestManagedLifecycle(t *testing.T) {
 	manager.Close()
 	if last.Alive() {
 		t.Fatal("Close did not invalidate the lease")
+	}
+	if manager.HasManagedServers() {
+		t.Fatal("the manager should allow reload once the child is reaped")
 	}
 	e, _ := parseConfig(cfg)
 	if err := e.checkPortAvailable(); err != nil {

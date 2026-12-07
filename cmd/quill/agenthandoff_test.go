@@ -116,9 +116,9 @@ func TestOnlineAgentSwitchResumesFromKmemInTheSameTab(t *testing.T) {
 					}
 					return "saved handoff: finish the work", nil
 				}
-				if prog == "kmem" && len(args) == 8 && args[0] == "--as" && args[2] == "handoff" && args[3] == "save" &&
-					args[1] == "continuation" && args[1] == args[4] && args[5] == "--same" && args[6] == "--state" &&
-					strings.Contains(args[7], "verify the result") {
+				if prog == "kmem" && len(args) == 7 && args[0] == "--as" && args[2] == "handoff" && args[3] == "save" &&
+					args[1] == "continuation" && args[1] == args[4] && args[5] == "--state" &&
+					strings.Contains(args[6], "verify the result") {
 					saves.Add(1)
 					return "saved", nil
 				}

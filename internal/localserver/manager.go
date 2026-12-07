@@ -163,6 +163,27 @@ func exited(item *server) bool {
 	}
 }
 
+// HasManagedServers reports whether a local child is starting or running.
+// An available server started outside Quill does not participate in reload.
+func (m *Manager) HasManagedServers() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, item := range m.servers {
+		if item.endpoint.Executable == "" {
+			continue
+		}
+		select {
+		case <-item.ready:
+			if item.exited != nil && !exited(item) {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // Close stops managed servers, waits for cleanup, and invalidates all leases.
 func (m *Manager) Close() {
 	m.mu.Lock()

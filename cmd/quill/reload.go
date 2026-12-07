@@ -554,8 +554,16 @@ func (d *desk) applyRestore(st *restoreState) {
 				}
 				continue
 			}
-			if err := d.ensureProcess(s); err != nil {
-				d.notify(s, "Could not resume after the update: "+err.Error())
+			resume := func() {
+				if err := d.ensureProcess(s); err != nil {
+					d.notify(s, "Could not resume after the update: "+err.Error())
+				}
+			}
+			if !d.prepareExistingPreset(s, func() {
+				resume()
+				d.flushQueue(s)
+			}) {
+				resume()
 			}
 		}
 	}
@@ -631,6 +639,9 @@ func placeWindow(w fyne.Window, st *restoreState) {
 // new build and keep running.
 func (d *desk) swapBlockers() []string {
 	var why []string
+	if d.localPresetStarts != 0 || d.localLauncher.HasManagedServers() {
+		why = append(why, "a local model server is starting or running")
+	}
 	if d.signingIn != nil {
 		why = append(why, "signing in to Claude is in progress")
 	}

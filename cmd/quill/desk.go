@@ -238,52 +238,53 @@ type sideRow struct {
 }
 
 type desk struct {
-	localLauncher  localserver.Manager
-	peerMessages   *peerMessages // mutated on the UI thread
-	statusRun      bool          // the status ticker runs (status.go)
-	nameClose      func()
-	limitMsg       string
-	notifier       *notifier
-	notifySink     func(sid, title, body string)
-	foreground     bool
-	compactor      func(ctx context.Context, model, text string) (string, error)
-	kmemRun        func(prog string, args ...string) (string, error)
-	kmemOff        bool
-	kmemAdverts    []*fyne.Container // kmemoptional.go
-	kmemOnlySet    *fyne.Container   // Settings' kmem-only controls (kmemsetup.go)
-	kmemSwitch     *fyne.Container
-	escClosers     map[fyne.CanvasObject]func()
-	kmemVer        kmemVersion
-	pcLock         *pcLock
-	handedPw       map[string]handedPw // a live reload's lanMem.pwTok/pwConn, for the phone server
-	pcPassRefresh  func()
-	pcBox          *fyne.Container
-	pcsBtn         *widget.Button
-	pcNote         map[string]string
-	hsMu           sync.Mutex
-	lastHandoffs   []kmemHandoff
-	kmemNoHandoff  map[string]bool // linked names kmem had no handoff for at the last rename check (kmemrename.go)
-	policy         handoffPolicy
-	policyAt       time.Time
-	policyBusy     bool
-	localModels    []string
-	localBusy      bool
-	fetchLocal     func(host string) []localInfo
-	fetchServer    func(localServerConf) []string
-	localAgain     bool
-	after          func(time.Duration, func())
-	toolbarRow     *fyne.Container
-	chipsBtn       *widget.Button
-	queueReflowing bool
-	modelBtn       *widget.Button
-	modeBtn        *widget.Button
-	toolbarBox     *fyne.Container
-	usagePaused    bool
-	pauseUntil     time.Time
-	pausedIDs      []string
-	pauseBanner    *fyne.Container
-	pauseText      *widget.Label
-	quillMove      *quillMoveNotice // one-time move-in notice (quilloperator.go)
+	localLauncher     localserver.Manager
+	localPresetStarts int
+	peerMessages      *peerMessages // mutated on the UI thread
+	statusRun         bool          // the status ticker runs (status.go)
+	nameClose         func()
+	limitMsg          string
+	notifier          *notifier
+	notifySink        func(sid, title, body string)
+	foreground        bool
+	compactor         func(ctx context.Context, model, text string) (string, error)
+	kmemRun           func(prog string, args ...string) (string, error)
+	kmemOff           bool
+	kmemAdverts       []*fyne.Container // kmemoptional.go
+	kmemOnlySet       *fyne.Container   // Settings' kmem-only controls (kmemsetup.go)
+	kmemSwitch        *fyne.Container
+	escClosers        map[fyne.CanvasObject]func()
+	kmemVer           kmemVersion
+	pcLock            *pcLock
+	handedPw          map[string]handedPw // a live reload's lanMem.pwTok/pwConn, for the phone server
+	pcPassRefresh     func()
+	pcBox             *fyne.Container
+	pcsBtn            *widget.Button
+	pcNote            map[string]string
+	hsMu              sync.Mutex
+	lastHandoffs      []kmemHandoff
+	kmemNoHandoff     map[string]bool // linked names kmem had no handoff for at the last rename check (kmemrename.go)
+	policy            handoffPolicy
+	policyAt          time.Time
+	policyBusy        bool
+	localModels       []string
+	localBusy         bool
+	fetchLocal        func(host string) []localInfo
+	fetchServer       func(localServerConf) []string
+	localAgain        bool
+	after             func(time.Duration, func())
+	toolbarRow        *fyne.Container
+	chipsBtn          *widget.Button
+	queueReflowing    bool
+	modelBtn          *widget.Button
+	modeBtn           *widget.Button
+	toolbarBox        *fyne.Container
+	usagePaused       bool
+	pauseUntil        time.Time
+	pausedIDs         []string
+	pauseBanner       *fyne.Container
+	pauseText         *widget.Label
+	quillMove         *quillMoveNotice // one-time move-in notice (quilloperator.go)
 	// kmem button bubble: what kmem asks the user for (bin, audit, maint,
 	// user tasks); kmembadge.go. The bin dialog: kmembin.go.
 	kmemBubble    *bubble

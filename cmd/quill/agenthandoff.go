@@ -190,7 +190,7 @@ func (d *desk) agentHandoffResult(s *deskSession, ev *protocol.Event) {
 
 func (d *desk) verifyAgentHandoff(s *deskSession, h *agentHandoff, brief string) {
 	if brief != "" {
-		out, err := d.runKmem("kmem", "--as", h.name, "handoff", "save", h.name, "--same", "--state", brief)
+		out, err := d.runKmem("kmem", "--as", h.name, "handoff", "save", h.name, "--state", brief)
 		if err != nil {
 			d.do(func() { d.failAgentHandoff(s, h, kmemError(out, err)) })
 			return
