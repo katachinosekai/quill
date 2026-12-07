@@ -66,9 +66,9 @@ func TestNewTopicSetupLocalPresetChoices(t *testing.T) {
 			}
 		}
 		var started string
-		h.d.showNewTopicSetup(&deskSession{model: "sonnet", mode: "auto"}, "Example topic", func(model, mode string, preset *localModelPreset) {
+		h.d.showNewTopicSetup(&deskSession{model: "sonnet", mode: "auto"}, "Example topic", func(useCodex bool, model, mode string, preset *localModelPreset) {
 			started = model
-			if mode != "plan" || preset == nil || preset.Name != other.Name {
+			if useCodex || mode != "plan" || preset == nil || preset.Name != other.Name {
 				t.Fatalf("unexpected selection: %q, %q, %v", model, mode, preset)
 			}
 		})
@@ -108,9 +108,9 @@ func TestNewTopicSetupCreatesPresetForUnlistedModel(t *testing.T) {
 	h.ui(func() {
 		const modelName = "test/standalone"
 		var started *localModelPreset
-		h.d.showNewTopicSetup(&deskSession{model: "default", mode: "default"}, "Example topic", func(model, mode string, preset *localModelPreset) {
+		h.d.showNewTopicSetup(&deskSession{model: "default", mode: "default"}, "Example topic", func(useCodex bool, model, mode string, preset *localModelPreset) {
 			started = preset
-			if preset == nil || model != preset.modelID() || mode != "default" {
+			if useCodex || preset == nil || model != preset.modelID() || mode != "default" {
 				t.Fatalf("unexpected selection: %q, %q, %v", model, mode, preset)
 			}
 		})
@@ -147,9 +147,9 @@ func TestNewTopicSetupUsesCodexCatalog(t *testing.T) {
 			Modes:  []codex.ModeInfo{{Mode: "plan", Model: "codex-test"}},
 		}}}
 		var started string
-		h.d.showNewTopicSetup(&deskSession{codex: true, cwd: h.proj, model: "default", mode: "default"}, "Example topic", func(model, mode string, preset *localModelPreset) {
+		h.d.showNewTopicSetup(&deskSession{codex: true, cwd: h.proj, model: "default", mode: "default"}, "Example topic", func(useCodex bool, model, mode string, preset *localModelPreset) {
 			started = model
-			if mode != "plan" || preset != nil {
+			if !useCodex || mode != "plan" || preset != nil {
 				t.Fatalf("unexpected selection: %q, %q, %v", model, mode, preset)
 			}
 		})

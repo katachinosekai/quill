@@ -534,14 +534,14 @@ func (d *desk) configureTopicSession(s *deskSession, t topicInfo, isNew bool, se
 	}
 	draft := &deskSession{model: settings.Model, mode: settings.Mode, cwd: settings.Cwd, codex: settings.Codex,
 		lastClaude: s.lastClaude, codexDefaultModel: s.codexDefaultModel}
-	d.showNewTopicSetup(draft, t.Title, func(model, mode string, preset *localModelPreset) {
+	d.showNewTopicSetup(draft, t.Title, func(useCodex bool, model, mode string, preset *localModelPreset) {
 		if !d.pendingTopicTab(s) {
 			return
 		}
 		if preset != nil {
 			model = preset.modelID()
 		}
-		settings.Model, settings.Mode = model, mode
+		settings.Codex, settings.Model, settings.Mode = useCodex, model, mode
 		settings.Preset = preset != nil
 		start := func(t topicInfo) { d.startTopicSession(s, t, isNew, settings, preset) }
 		if isNew {

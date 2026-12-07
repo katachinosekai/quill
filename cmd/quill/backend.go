@@ -25,8 +25,9 @@ import (
 )
 
 const (
-	backendOnline = "Online"
-	backendLocal  = "Local"
+	backendChatGPT = "ChatGPT"
+	backendOnline  = "Online"
+	backendLocal   = "Local"
 )
 
 var (
@@ -54,7 +55,7 @@ const backendRemote = "Remote"
 func setBackendButton(b *widget.Button, s *deskSession) bool {
 	text, imp := backendOnline, widget.MediumImportance
 	if s.codex {
-		text = "ChatGPT"
+		text = backendChatGPT
 	} else if isLocal(s.model) {
 		text, imp = backendLocal, widget.WarningImportance
 	}
@@ -498,17 +499,17 @@ func relayoutTree(o fyne.CanvasObject) {
 // from claude.ai or the Claude app; it works with either backend).
 func (d *desk) backendItems(s *deskSession, after func()) []*fyne.MenuItem {
 	if s.codex {
-		current := fyne.NewMenuItem("ChatGPT", nil)
+		current := fyne.NewMenuItem(backendChatGPT, nil)
 		current.Checked = true
 		current.Disabled = true
-		claude := fyne.NewMenuItem("Claude Code", func() { d.selectTabAgent(s, false) })
+		claude := fyne.NewMenuItem(claudeAgent, func() { d.selectTabAgent(s, false) })
 		local := fyne.NewMenuItem("Local (Ollama on this PC)", func() {
 			d.refreshLocalModels()
 			d.selectTabAgentWithModel(s, false, d.defaultLocal())
 		})
 		return []*fyne.MenuItem{current, claude, local}
 	}
-	newCodex := fyne.NewMenuItem("ChatGPT", func() { d.selectTabAgent(s, true) })
+	newCodex := fyne.NewMenuItem(backendChatGPT, func() { d.selectTabAgent(s, true) })
 	pick := func(backend string) *fyne.MenuItem {
 		label := backend + " (Claude models)"
 		if backend == backendLocal {

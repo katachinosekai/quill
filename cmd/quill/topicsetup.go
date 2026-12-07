@@ -60,19 +60,25 @@ func (d *desk) topicLocalModels(current string) []topicModelChoice {
 
 // showNewTopicSetup only collects the choices. The caller owns the pending tab
 // and starts the topic after the user accepts the second dialog.
-func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(model, mode string, preset *localModelPreset)) {
-	backend := widget.NewSelect([]string{backendOnline, backendLocal}, nil)
-	backend.SetSelected(backendOf(s.model))
+func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCodex bool, model, mode string, preset *localModelPreset)) {
+	backend := widget.NewSelect([]string{backendChatGPT, claudeAgent, backendLocal}, nil)
+	initial := claudeAgent
+	if s.codex {
+		initial = backendChatGPT
+	} else if isLocal(s.model) {
+		initial = backendLocal
+	}
+	codexDraft := &deskSession{codex: true, cwd: s.cwd, codexDefaultModel: s.codexDefaultModel, model: "default"}
+	if s.codex {
+		codexDraft.model = s.model
+	}
 	model, mode := widget.NewSelect(nil, nil), widget.NewSelect(nil, nil)
 	manual := widget.NewEntry()
 	manual.SetPlaceHolder("Model ID as known to the server")
 	manualForm := widget.NewForm(widget.NewFormItem("Model ID", manual))
 	manualForm.Hide()
-	items := []*widget.FormItem{widget.NewFormItem("Model", model), widget.NewFormItem("Permission mode", mode)}
-	if !s.codex {
-		items = append([]*widget.FormItem{widget.NewFormItem("Backend", backend)}, items...)
-	}
-	form := container.NewVBox(widget.NewForm(items...), manualForm)
+	form := container.NewVBox(widget.NewForm(widget.NewFormItem("Backend", backend),
+		widget.NewFormItem("Model", model), widget.NewFormItem("Permission mode", mode)), manualForm)
 	picker := dialog.NewCustomWithoutButtons("New topic · "+title, form, d.win)
 	var choices map[string]topicModelChoice
 	next := widget.NewButton("Next", func() {
@@ -81,7 +87,10 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(model,
 			choice.localModel = strings.TrimSpace(manual.Text)
 		}
 		picker.Hide()
-		d.showTopicPresetPicker(title, choice, mode.Selected, picker.Show, start)
+		useCodex := backend.Selected == backendChatGPT
+		d.showTopicPresetPicker(title, choice, mode.Selected, picker.Show, func(model, mode string, preset *localModelPreset) {
+			start(useCodex, model, mode, preset)
+		})
 	})
 	next.Importance = widget.HighImportance
 	picker.SetButtons([]fyne.CanvasObject{widget.NewButton("Cancel", picker.Hide), next})
@@ -101,7 +110,7 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(model,
 		}
 		form.Refresh()
 		opts := modeChoices
-		if s.codex {
+		if backend.Selected == backendChatGPT {
 			draft := &deskSession{codex: true, cwd: s.cwd, model: choices[selected].modelID, codexDefaultModel: s.codexDefaultModel}
 			opts = d.composerModeOptions(draft)
 		} else if backend.Selected == backendLocal {
@@ -117,12 +126,12 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(model,
 	}
 	refreshModels := func(preferred string) {
 		var available []topicModelChoice
-		switch {
-		case s.codex:
-			for _, id := range d.modelOptions(s) {
+		switch backend.Selected {
+		case backendChatGPT:
+			for _, id := range d.modelOptions(codexDraft) {
 				available = append(available, topicModelChoice{label: id, modelID: id})
 			}
-		case backend.Selected == backendLocal:
+		case backendLocal:
 			available = d.topicLocalModels(s.model)
 			if preset, ok := d.localPreset(preferred); ok {
 				for _, choice := range available {
@@ -149,20 +158,29 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(model,
 		}
 		model.SetSelected(preferred)
 	}
+	var waiting *composerCatalog
 	backend.OnChanged = func(value string) {
 		preferred := s.model
-		if value == backendOnline && isLocal(preferred) {
-			preferred = s.lastClaude
+		switch value {
+		case backendChatGPT:
+			preferred = codexDraft.model
+			d.loadComposerCatalog(codexDraft, false)
+			if catalog := d.codexCatalogs[s.cwd]; catalog != nil && catalog.loading && waiting != catalog {
+				waiting = catalog
+				catalog.onLoaded = append(catalog.onLoaded, func() {
+					if backend.Selected == backendChatGPT {
+						refreshModels(model.Selected)
+					}
+				})
+			}
+		case claudeAgent:
+			if initial != claudeAgent {
+				preferred = s.lastClaude
+			}
 		}
 		refreshModels(preferred)
 	}
-	if s.codex {
-		d.loadComposerCatalog(s, false)
-		if catalog := d.codexCatalogs[s.cwd]; catalog != nil && catalog.loading {
-			catalog.onLoaded = append(catalog.onLoaded, func() { refreshModels(model.Selected) })
-		}
-	}
-	refreshModels(s.model)
+	backend.SetSelected(initial)
 	picker.Resize(fyne.NewSize(500, 270))
 	picker.Show()
 }
