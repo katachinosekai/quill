@@ -1,3 +1,8 @@
+# Quill 0.1.31
+
+- Choose the model and permission mode when creating a topic, then use defaults or a saved preset for that model.
+- Save and launch local model server presets from Settings. Quill shares a compatible local server between sessions and closes it when no session needs it.
+
 # Quill 0.1.30 release candidate
 
 - Messages to named sessions appear in the recipient’s inbox on arrival. Quill submits them at idle and shows a receipt.
