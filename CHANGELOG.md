@@ -1,3 +1,9 @@
+# Quill 0.1.32
+
+- The tab-bar plus opens a new tab like Ctrl+T.
+- New Topic offers ChatGPT, Claude Code, and Local with the current default selected.
+- New topics reopen with the backend, model, permissions, and preset chosen during setup.
+
 # Quill 0.1.31
 
 - Choose the model and permission mode when creating a topic, then use defaults or a saved preset for that model.
