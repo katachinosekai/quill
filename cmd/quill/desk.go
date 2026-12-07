@@ -2569,9 +2569,12 @@ func (d *desk) setModel(s *deskSession, model string) {
 		}
 		return
 	}
-	switchBackend := (session.LocalModel(s.model) == "") != (session.LocalModel(model) == "")
+	_, currentPreset := d.localPreset(s.model)
+	_, nextPreset := d.localPreset(model)
+	switchBackend := (session.LocalModel(s.model) == "") != (session.LocalModel(model) == "") ||
+		model != s.model && (currentPreset || nextPreset)
 	if switchBackend && s.running() && s.conv.Busy {
-		d.notify(s, "Wait for the current turn to finish before switching between Claude and a local model.")
+		d.notify(s, "Wait for the current turn to finish before switching model servers.")
 		return
 	}
 	s.model = model

@@ -331,9 +331,13 @@ func (d *desk) resumeSession(id string) {
 		dialog.ShowInformation("Open in a terminal", "This session is open in a terminal. Send a message here to take it over.", d.win)
 		return
 	}
-	if d.prepareExistingPreset(s, func() { d.resumeSession(id) }) {
+	if d.prepareExistingPreset(s, func() { d.startResumedSession(s) }) {
 		return
 	}
+	d.startResumedSession(s)
+}
+
+func (d *desk) startResumedSession(s *deskSession) {
 	if err := d.ensureProcess(s); err != nil {
 		d.notify(s, "Could not start "+s.engineName()+": "+err.Error())
 	}
