@@ -74,20 +74,20 @@ func TestLocalModelPresetArgs(t *testing.T) {
 	}
 }
 
-func TestLocalModelPresetRegistryAndLaunch(t *testing.T) {
+func TestLocalModelPresetRegistryAndSettings(t *testing.T) {
 	h := newHarness(t)
 	defer session.SetLocalServers(nil)
 	h.ui(func() {
 		h.d.saveLocalServers([]localServerConf{{Name: "preset-old", URL: "http://127.0.0.1:8081"}})
 		p := localModelPreset{Name: "old", URL: "https://example.com/anthropic", Model: "owner/model", Key: "test-key", Window: 8192}
-		if err := h.d.saveLocalModelPreset("", p); err == nil {
+		if _, err := h.d.saveLocalModelPreset("", p); err == nil {
 			t.Fatal("preset could overwrite legacy server")
 		}
 		p.Name = "remote"
-		if err := h.d.saveLocalModelPreset("", p); err != nil {
+		if _, err := h.d.saveLocalModelPreset("", p); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.d.saveLocalModelPreset("", p); err == nil {
+		if _, err := h.d.saveLocalModelPreset("", p); err == nil {
 			t.Fatal("adding a duplicate preset replaced the saved preset")
 		}
 		if err := h.d.saveLocalServer("", localServerConf{Name: p.serverName(), URL: p.URL}); err == nil {
@@ -109,24 +109,22 @@ func TestLocalModelPresetRegistryAndLaunch(t *testing.T) {
 			t.Fatalf("existing local server went missing: %q", got)
 		}
 		p.Window = 0
-		if err := h.d.saveLocalModelPreset(p.Name, p); err != nil {
+		if _, err := h.d.saveLocalModelPreset(p.Name, p); err != nil {
 			t.Fatal(err)
 		}
 		if got := h.d.localEnv(p.modelID()); len(got) > 0 {
 			t.Fatalf("edited preset kept its old context window: %v", got)
 		}
-		var launched localModelPreset
-		h.d.launchPreset = func(p localModelPreset) { launched = p }
+		h.d.saveLocalServers(nil)
 		h.d.localModelsDialog()
-		button := overlayButton(h, "Launch Session")
-		if button == nil {
-			t.Fatal("the saved preset had no launch button")
+		if overlayButton(h, "Launch Session") != nil || overlayButton(h, "Add preset…") != nil {
+			t.Fatal("Settings still offers to launch or create a preset")
 		}
-		test.Tap(button)
-		if !reflect.DeepEqual(launched, p) {
-			t.Fatal("launch did not receive the saved preset")
+		remove := overlayButton(h, "Remove")
+		if overlayButton(h, "Edit") == nil || remove == nil {
+			t.Fatal("Settings lost its preset management controls")
 		}
-		h.d.removeLocalModelPreset(p.Name)
+		test.Tap(remove)
 		if len(h.d.localModelPresets()) != 0 || session.LocalBaseURL(p.modelID()) != "" {
 			t.Fatal("removed preset remained in preferences or the registry")
 		}

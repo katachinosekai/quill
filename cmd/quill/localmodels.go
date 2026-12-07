@@ -206,11 +206,10 @@ func ollamaContextCopy(host, tag string, k int) (string, error) {
 func (d *desk) localModelsDialog() {
 	host := session.OllamaHost()
 	box := container.NewVBox()
-	var dlg *dialog.CustomDialog
 	var fill func()
 	fill = func() {
 		box.Objects = nil
-		box.Add(d.localPresetPanel(fill, func() { dlg.Hide() }))
+		box.Add(d.localPresetPanel(fill))
 		box.Add(widget.NewSeparator())
 		box.Add(boldLabel("Ollama"))
 		installed := map[string]bool{}
@@ -328,7 +327,7 @@ func (d *desk) localModelsDialog() {
 		box.Refresh()
 	}
 	fill()
-	dlg = dialog.NewCustom("Local models", "Close", container.NewVScroll(box), d.win)
+	dlg := dialog.NewCustom("Local models", "Close", container.NewVScroll(box), d.win)
 	dlg.Resize(fyne.NewSize(820, 560))
 	dlg.Show()
 }

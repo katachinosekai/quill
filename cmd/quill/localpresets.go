@@ -112,17 +112,17 @@ func (d *desk) storeLocalModelPresets(list []localModelPreset) {
 	d.applyLocalServers()
 }
 
-func (d *desk) saveLocalModelPreset(oldName string, preset localModelPreset) error {
+func (d *desk) saveLocalModelPreset(oldName string, preset localModelPreset) (localModelPreset, error) {
 	p, err := preset.normalized()
 	if err != nil {
-		return err
+		return localModelPreset{}, err
 	}
 	if oldName != "" && oldName != p.Name {
-		return fmt.Errorf("the saved model preset name is fixed")
+		return localModelPreset{}, fmt.Errorf("the saved model preset name is fixed")
 	}
 	for _, c := range d.localServers() {
 		if c.Name == p.serverName() {
-			return fmt.Errorf("%q is already used by a local server", c.Name)
+			return localModelPreset{}, fmt.Errorf("%q is already used by a local server", c.Name)
 		}
 	}
 	list := d.localModelPresets()
@@ -131,14 +131,14 @@ func (d *desk) saveLocalModelPreset(oldName string, preset localModelPreset) err
 			continue
 		}
 		if oldName == "" {
-			return fmt.Errorf("a model preset named %q already exists", p.Name)
+			return localModelPreset{}, fmt.Errorf("a model preset named %q already exists", p.Name)
 		}
 		list[i] = p
 		d.storeLocalModelPresets(list)
-		return nil
+		return p, nil
 	}
 	d.storeLocalModelPresets(append(list, p))
-	return nil
+	return p, nil
 }
 
 func (d *desk) removeLocalModelPreset(name string) {
@@ -151,35 +151,29 @@ func (d *desk) removeLocalModelPreset(name string) {
 	d.storeLocalModelPresets(keep)
 }
 
-func (d *desk) launchLocalPreset(p localModelPreset) {
-	if d.launchPreset != nil {
-		d.launchPreset(p)
-	}
-}
-
-func (d *desk) localPresetPanel(done, close func()) *fyne.Container {
+func (d *desk) localPresetPanel(done func()) *fyne.Container {
 	box := container.NewVBox(boldLabel("Saved model presets"))
-	for _, p := range d.localModelPresets() {
+	presets := d.localModelPresets()
+	if len(presets) == 0 {
+		box.Add(caption("Create a preset when setting up a new topic with a local model."))
+	}
+	for _, p := range presets {
 		info := widget.NewLabel(p.Name + " · " + p.Model + " · " + p.URL)
 		info.Truncation = fyne.TextTruncateEllipsis
-		launch := widget.NewButton("Launch Session", func() {
-			close()
-			d.launchLocalPreset(p)
+		edit := widget.NewButtonWithIcon("Edit", theme.DocumentCreateIcon(), func() {
+			d.localPresetDialog(p, true, func(localModelPreset) { done() })
 		})
-		edit := widget.NewButtonWithIcon("Edit", theme.DocumentCreateIcon(), func() { d.localPresetDialog(&p, done) })
 		remove := widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), func() {
 			d.removeLocalModelPreset(p.Name)
 			done()
 		})
 		edit.Importance, remove.Importance = widget.LowImportance, widget.LowImportance
-		box.Add(container.NewBorder(nil, nil, nil, container.NewHBox(launch, edit, remove), info))
+		box.Add(container.NewBorder(nil, nil, nil, container.NewHBox(edit, remove), info))
 	}
-	add := widget.NewButtonWithIcon("Add preset…", theme.ContentAddIcon(), func() { d.localPresetDialog(nil, done) })
-	box.Add(container.NewHBox(add))
 	return box
 }
 
-func (d *desk) localPresetDialog(old *localModelPreset, done func()) {
+func (d *desk) localPresetDialog(preset localModelPreset, editing bool, done func(localModelPreset)) {
 	name, addr, key := widget.NewEntry(), widget.NewEntry(), widget.NewPasswordEntry()
 	model, window, executable := widget.NewEntry(), widget.NewEntry(), widget.NewEntry()
 	args := widget.NewMultiLineEntry()
@@ -190,22 +184,24 @@ func (d *desk) localPresetDialog(old *localModelPreset, done func()) {
 	window.SetPlaceHolder("Optional, in tokens")
 	executable.SetPlaceHolder("Leave blank to connect to a running server")
 	args.SetPlaceHolder(`["--model", "/path/to/model.gguf"]`)
+	name.SetText(preset.Name)
+	addr.SetText(preset.URL)
+	key.SetText(preset.Key)
+	model.SetText(preset.Model)
+	executable.SetText(preset.Executable)
+	if preset.Window > 0 {
+		window.SetText(strconv.Itoa(preset.Window))
+	}
+	if len(preset.Args) > 0 {
+		body, _ := json.Marshal(preset.Args)
+		args.SetText(string(body))
+	}
 	oldName := ""
-	if old != nil {
-		oldName = old.Name
-		name.SetText(old.Name)
+	if editing {
+		oldName = preset.Name
 		name.Disable()
-		addr.SetText(old.URL)
-		key.SetText(old.Key)
-		model.SetText(old.Model)
-		if old.Window > 0 {
-			window.SetText(strconv.Itoa(old.Window))
-		}
-		executable.SetText(old.Executable)
-		if len(old.Args) > 0 {
-			body, _ := json.Marshal(old.Args)
-			args.SetText(string(body))
-		}
+	} else {
+		model.Disable()
 	}
 	form := widget.NewForm(
 		widget.NewFormItem("Name", name),
@@ -240,15 +236,19 @@ func (d *desk) localPresetDialog(old *localModelPreset, done func()) {
 		}
 		p := localModelPreset{Name: name.Text, URL: addr.Text, Key: key.Text, Model: model.Text,
 			Executable: executable.Text, Window: n, Args: parsedArgs}
-		if err := d.saveLocalModelPreset(oldName, p); err != nil {
+		saved, err := d.saveLocalModelPreset(oldName, p)
+		if err != nil {
 			msg.SetText(err.Error())
 			msg.Show()
 			return
 		}
 		dlg.Hide()
-		done()
+		done(saved)
 	}
-	form.SubmitText, form.CancelText = "Save", "Cancel"
+	form.SubmitText, form.CancelText = "Save and start topic", "Cancel"
+	if editing {
+		form.SubmitText = "Save"
+	}
 	dlg = dialog.NewCustomWithoutButtons("Model preset", container.NewVBox(form, msg), d.win)
 	dlg.Resize(fyne.NewSize(620, 510))
 	dlg.Show()

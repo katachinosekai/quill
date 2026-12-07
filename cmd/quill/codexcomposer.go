@@ -17,7 +17,8 @@ import (
 
 type composerCatalog struct {
 	codex.Catalog
-	loading bool
+	loading  bool
+	onLoaded []func()
 }
 
 func (s *deskSession) codexComposerAvailable() bool {
@@ -56,6 +57,10 @@ func (d *desk) loadComposerCatalog(s *deskSession, refresh bool) {
 		catalog, _ := codex.ReadCatalog(ctx, bin, cwd)
 		d.do(func() {
 			entry.Catalog, entry.loading = catalog, false
+			for _, loaded := range entry.onLoaded {
+				loaded()
+			}
+			entry.onLoaded = nil
 			d.refreshComposerFor(s)
 			for _, pane := range d.panes {
 				if pane.view.s != nil && pane.view.s.cwd == cwd {
