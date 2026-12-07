@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -14,6 +13,8 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/katachinosekai/quill/internal/localserver"
 )
 
 const prefLocalModelPresets = "localModelPresets"
@@ -48,44 +49,32 @@ func (p localModelPreset) normalized() (localModelPreset, error) {
 	if p.Window < 0 {
 		return p, fmt.Errorf("enter a nonnegative context window")
 	}
-	u, err := url.Parse(p.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
-		u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
-		return p, fmt.Errorf("enter an HTTP or HTTPS base URL with no credentials, query, or fragment")
-	}
-	if port := u.Port(); port != "" {
-		n, err := strconv.ParseUint(port, 10, 16)
-		if err != nil || n == 0 {
-			return p, fmt.Errorf("enter a port from 1 to 65535")
-		}
-	}
-	if p.Executable == "" {
-		if len(p.Args) != 0 {
-			return p, fmt.Errorf("enter a server executable to use custom arguments")
-		}
-		return p, nil
-	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	if u.Scheme != "http" || err != nil || !ip.IsLoopback() || ip.Zone() != "" || u.Port() == "" || u.Path != "" {
-		return p, fmt.Errorf("for a managed server, enter an HTTP loopback URL with an explicit port, such as http://127.0.0.1:8080")
-	}
 	if strings.ContainsRune(p.Executable, 0) {
 		return p, fmt.Errorf("enter a valid server executable")
 	}
 	for _, arg := range p.Args {
-		flag, _, _ := strings.Cut(arg, "=")
-		switch flag {
-		case "--host", "--port", "-p":
-			return p, fmt.Errorf("set the host and port in the URL")
-		}
-		if value, ok := strings.CutPrefix(flag, "-p"); ok && value != "" && value[0] >= '0' && value[0] <= '9' {
-			return p, fmt.Errorf("set the host and port in the URL")
-		}
 		if strings.ContainsRune(arg, 0) {
 			return p, fmt.Errorf("enter valid server arguments")
 		}
 	}
+	if err := localserver.Validate(p.serverConfig()); err != nil {
+		return p, err
+	}
+	// Claude Code expects the base URL and adds /v1/messages itself.
+	u, _ := url.Parse(p.URL)
+	if strings.HasSuffix(u.EscapedPath(), "/v1") {
+		u.Path = strings.TrimSuffix(u.Path, "/v1")
+		u.RawPath = strings.TrimSuffix(u.RawPath, "/v1")
+		p.URL = u.String()
+	}
 	return p, nil
+}
+
+func (p localModelPreset) serverConfig() localserver.Config {
+	return localserver.Config{
+		URL: p.URL, Model: p.Model, APIKey: p.Key,
+		Executable: p.Executable, Args: p.Args,
+	}
 }
 
 func parseLocalPresetArgs(s string) ([]string, error) {

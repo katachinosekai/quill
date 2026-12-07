@@ -37,12 +37,8 @@ func (d *desk) acquireLocalPreset(p localModelPreset, done func(*localserver.Lea
 	progress := dialog.NewCustom("Starting "+p.Name, "Cancel", widget.NewProgressBarInfinite(), d.win)
 	progress.SetOnClosed(cancel)
 	progress.Show()
-	config := localserver.Config{
-		URL: p.URL, Model: p.Model, APIKey: p.Key,
-		Executable: p.Executable, Args: p.Args,
-	}
 	go func() {
-		lease, err := d.localLauncher.Acquire(ctx, config)
+		lease, err := d.localLauncher.Acquire(ctx, p.serverConfig())
 		d.do(func() {
 			cancelled := errors.Is(ctx.Err(), context.Canceled)
 			progress.Hide()

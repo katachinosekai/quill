@@ -56,6 +56,10 @@ func TestLocalModelPresetValidation(t *testing.T) {
 	if _, err := remote.normalized(); err != nil {
 		t.Fatalf("external preset rejected: %v", err)
 	}
+	remote.URL += "/v1/"
+	if p, err := remote.normalized(); err != nil || p.URL != "https://example.com/anthropic" {
+		t.Fatalf("API version suffix is removed before Claude appends it: %+v (%v)", p, err)
+	}
 }
 
 func TestLocalModelPresetArgs(t *testing.T) {
