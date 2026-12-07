@@ -181,8 +181,7 @@ func (d *desk) buildTabs() fyne.CanvasObject {
 	d.tabBar = container.New(layout.NewCustomPaddedLayout(4, 4, 8, 8), d.strip.box)
 	d.tabCenter = container.NewStack(d.tabBar)
 	d.applyTabCentering()
-	var newTab *widget.Button
-	newTab = widget.NewButtonWithIcon("", theme.ContentAddIcon(), func() { d.showNewSessionMenu(newTab) })
+	newTab := widget.NewButtonWithIcon("", theme.ContentAddIcon(), d.newTabKey)
 	newTab.Importance = widget.LowImportance
 	d.strip.plus = newTab
 	d.strip.setChips(nil)

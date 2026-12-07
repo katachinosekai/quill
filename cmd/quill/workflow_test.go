@@ -87,6 +87,23 @@ func TestCtrlTOpensNewSession(t *testing.T) {
 	})
 }
 
+func TestTopicTabPlusUsesDefaultAndOpensPicker(t *testing.T) {
+	h := newHarness(t)
+	topicKmem(t, h)
+	h.ui(func() {
+		h.d.app.Preferences().SetBool(prefNewCodex, true)
+		before := len(h.d.sessions)
+		h.d.strip.plus.(*widget.Button).Tapped(&fyne.PointEvent{})
+		s := h.d.current
+		if len(h.d.sessions) != before+1 || s == nil || len(h.d.tabs) == 0 || h.d.tabs[len(h.d.tabs)-1] != s.id {
+			t.Fatal("the tab bar plus should open a new session in a new tab")
+		}
+		if !s.codex || !s.pickPending {
+			t.Fatal("the tab should use the preferred backend and show the topic picker")
+		}
+	})
+}
+
 func TestPlusFollowsLastTab(t *testing.T) {
 	h := newHarness(t)
 	h.ui(func() {
