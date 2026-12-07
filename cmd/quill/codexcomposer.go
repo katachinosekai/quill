@@ -233,7 +233,7 @@ func (d *desk) syncReasoningControl(c *reasoningControl, session *deskSession) {
 	if c == nil {
 		return
 	}
-	if !session.codexComposerAvailable() {
+	if session == nil || session.pickPending || !session.codexComposerAvailable() {
 		c.session = nil
 		c.root.Hide()
 		return

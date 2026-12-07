@@ -806,7 +806,7 @@ func (d *desk) syncPaneControls(p *pane) {
 	p.mode.Enable()
 	p.backend.Enable()
 	p.mic.Enable()
-	setCodexControls(s, p.model, p.mode)
+	limitComposerChoices(s, p.model, p.mode)
 	if d.syncAutoChip(p.auto, s) && d.mainPane != nil {
 		relayoutTree(d.mainPane)
 	}

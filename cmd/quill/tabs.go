@@ -83,6 +83,9 @@ func (d *desk) closeTab(id string) {
 	d.tabs = append(d.tabs[:idx], d.tabs[idx+1:]...)
 	d.saveTabs()
 	if s := d.sessions[id]; s != nil {
+		if s.cancelTopicLaunch != nil {
+			s.cancelTopicLaunch()
+		}
 		s.touched = time.Now() // the idle unload counts from here
 	}
 	memReturn.request()
@@ -108,6 +111,9 @@ func (d *desk) isEmptySession(id string) bool {
 }
 
 func (d *desk) purgeEmpty(id string) {
+	if s := d.sessions[id]; s != nil && s.cancelTopicLaunch != nil {
+		s.cancelTopicLaunch()
+	}
 	if p := d.paneFor(d.sessions[id]); p != nil && len(d.panes) > 1 {
 		p.view.show(nil)
 	}

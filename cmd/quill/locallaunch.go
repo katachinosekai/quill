@@ -32,7 +32,7 @@ func (d *desk) localPreset(model string) (localModelPreset, bool) {
 
 // acquireLocalPreset keeps discovery and a potentially long model load off the
 // UI thread. Closing the progress dialog abandons only this session's request.
-func (d *desk) acquireLocalPreset(p localModelPreset, done func(*localserver.Lease, error)) {
+func (d *desk) acquireLocalPreset(p localModelPreset, done func(*localserver.Lease, error)) context.CancelFunc {
 	ctx, cancel := context.WithTimeout(context.Background(), localPresetStartup)
 	progress := dialog.NewCustom("Starting "+p.Name, "Cancel", widget.NewProgressBarInfinite(), d.win)
 	progress.SetOnClosed(cancel)
@@ -53,29 +53,7 @@ func (d *desk) acquireLocalPreset(p localModelPreset, done func(*localserver.Lea
 			done(lease, err)
 		})
 	}()
-}
-
-func (d *desk) startPresetSession(p localModelPreset) {
-	cwd := d.newSessionCwd()
-	d.acquireLocalPreset(p, func(lease *localserver.Lease, err error) {
-		if err != nil {
-			if !errors.Is(err, context.Canceled) {
-				dialog.ShowError(fmt.Errorf("could not start %s: %w", p.Name, err), d.win)
-			}
-			return
-		}
-		if current, ok := d.localPreset(p.modelID()); !ok || !sameLocalPreset(current, p) {
-			lease.Release()
-			return
-		}
-		s := d.createSession(cwd, p.modelID(), "default")
-		s.setPresetLease(p.modelID(), lease)
-		if err := d.ensureProcess(s); err != nil {
-			s.releasePreparedPreset()
-			d.chatFor(s, []*chat.Item{s.conv.AddError("Could not start " + s.engineName() + ": " + err.Error())})
-		}
-		d.updateChrome()
-	})
+	return cancel
 }
 
 func sameLocalPreset(left, right localModelPreset) bool {

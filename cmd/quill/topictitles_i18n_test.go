@@ -47,14 +47,14 @@ func TestTopicTitlesPersistAndReopen(t *testing.T) {
 	h.ui(func() {
 		h.d.newSessionDialog()
 		n := h.d.current
-		h.d.pickNewTopic(n, "  日本語メモ ")
+		pickNewTopicWithoutSetup(h.d, n, "  日本語メモ ")
 		first = h.d.org.Kmem[n.id]
 		if first != "topic-1" || h.d.org.TopicTitles[first] != "日本語メモ" {
 			t.Fatalf("typed title persisted: %q %v", first, h.d.org.TopicTitles)
 		}
 		h.d.newSessionDialog()
 		m := h.d.current
-		h.d.pickNewTopic(m, "项目计划")
+		pickNewTopicWithoutSetup(h.d, m, "项目计划")
 		second = h.d.org.Kmem[m.id]
 		if second != "topic-2" {
 			t.Fatalf("second slug %q", second)

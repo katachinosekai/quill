@@ -264,8 +264,8 @@ func updateEngineHint(input *sendEntry, s *deskSession) {
 	}
 }
 
-func setCodexControls(s *deskSession, widgets ...fyne.Disableable) {
-	if s.codex && !s.codexComposerAvailable() {
+func limitComposerChoices(s *deskSession, widgets ...fyne.Disableable) {
+	if s.pickPending || s.codex && !s.codexComposerAvailable() {
 		for _, w := range widgets {
 			w.Disable()
 		}

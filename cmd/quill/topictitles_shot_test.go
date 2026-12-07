@@ -70,7 +70,7 @@ func TestTopicTitleScriptShots(t *testing.T) {
 	for _, s := range scriptSamples {
 		h.ui(func() {
 			h.d.newSessionDialog()
-			h.d.pickNewTopic(h.d.current, s.title)
+			pickNewTopicWithoutSetup(h.d, h.d.current, s.title)
 			shot("tab-" + s.name)
 		})
 	}

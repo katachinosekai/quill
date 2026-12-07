@@ -78,6 +78,8 @@ type deskSession struct {
 	presetLeaseProc  *session.Process
 	presetStarting   bool
 
+	cancelTopicLaunch context.CancelFunc
+
 	codexEffort, codexDefaultModel string
 	pendingRevision                *approvalRevision
 	codexWaiting, codexWorkers     bool
@@ -264,7 +266,6 @@ type desk struct {
 	policy         handoffPolicy
 	policyAt       time.Time
 	policyBusy     bool
-	launchPreset   func(localModelPreset)
 	localModels    []string
 	localBusy      bool
 	fetchLocal     func(host string) []localInfo
@@ -529,7 +530,6 @@ func newDesk(a fyne.App, w fyne.Window, cfg config) *desk {
 	}
 	d.pcLock = newPCLock()
 	d.takeOverUnlocks() // before initPhone: the phone server starts with them
-	d.launchPreset = d.startPresetSession
 	d.applyLocalServers()
 	d.pcNote = map[string]string{}
 	d.loadOrg()
@@ -1412,8 +1412,8 @@ func (d *desk) updateChrome() {
 	}
 	if s.codex {
 		d.rcStatus.Hide()
-		setCodexControls(s, d.modelSel, d.modeSel)
 	}
+	limitComposerChoices(s, d.modelSel, d.modeSel)
 	if s.loading {
 		d.sendBtn.Disable()
 	}
@@ -1638,8 +1638,7 @@ func (d *desk) newClaudeSession() {
 
 func (d *desk) promptNewSessionName(s *deskSession, name string) {
 	if d.kmemMemory() {
-		s.pickPending = true
-		d.chat.rebuild()
+		d.showTopicPicker(s)
 		return
 	}
 	d.askNewName(s, name)
@@ -1715,7 +1714,7 @@ func (d *desk) ensureProcess(s *deskSession) error {
 	}
 	if _, preset := d.localPreset(s.model); preset {
 		if !s.presetReady() {
-			err := errors.New("the saved local model is not ready. Start it from Local Models or resume the session")
+			err := errors.New("the saved local model is not ready. Resume the session to reconnect")
 			s.failed = err.Error()
 			return err
 		}

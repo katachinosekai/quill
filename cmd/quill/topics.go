@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -10,6 +12,8 @@ import (
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/katachinosekai/quill/internal/localserver"
 )
 
 // Topic tabs (docs/design/topic-tabs.md §3.1-§3.2, user 2026-11-22): a tab
@@ -39,6 +43,14 @@ type topicInfo struct {
 	Status    string // first line of the current TOPIC/status fact
 	Claimed   int
 	Open      int
+}
+
+type topicSessionSettings struct {
+	Model  string `json:"model"`
+	Mode   string `json:"mode"`
+	Cwd    string `json:"cwd"`
+	Codex  bool   `json:"codex,omitempty"`
+	Preset bool   `json:"preset,omitempty"`
 }
 
 var topicCache struct {
@@ -427,36 +439,58 @@ func firstNonEmptyList(a, b []string) []string {
 // pickTopic opens topic t in the pending tab s: a live topic switches to its
 // tab instead; otherwise s becomes the topic's fresh coordinator.
 func (d *desk) pickTopic(s *deskSession, t topicInfo, isNew bool) {
-	if !s.pickPending {
+	if settings, ok := d.org.TopicSessions[t.Slug]; ok {
+		d.startTopicSession(s, t, isNew, settings, nil)
 		return
 	}
-	d.setDormant(t.Slug, false)
+	if d.canPickTopic(s, t) {
+		if s.cancelTopicLaunch != nil {
+			s.cancelTopicLaunch()
+		}
+		if dir := d.org.CodexTopics[t.Slug]; dir != "" {
+			s.cwd = dir
+		}
+		d.finishTopicPick(s, t, isNew)
+	}
+}
+
+func (d *desk) canPickTopic(s *deskSession, t topicInfo) bool {
+	if !s.pickPending {
+		return false
+	}
 	if isCodexAssistant(t.Slug) {
+		d.setDormant(t.Slug, false)
 		d.resumeHandoffNamed(t.Slug)
-		return
+		return false
 	}
 	if owner := d.topicOwner(t.Slug, s); owner != nil {
+		d.setDormant(t.Slug, false)
 		d.noteRecentTopic(t.Slug)
 		d.openOwner(owner)
-		return
+		return false
 	}
 	if t.Slug == quillOpName && d.quillOpOn() {
+		d.setDormant(t.Slug, false)
 		d.noteRecentTopic(t.Slug)
 		d.notify(s, "Quill is the Quill operator's topic: it runs behind the Quill button, not in a tab.")
 		d.openQuillOperator()
-		return
+		return false
 	}
 	if e, ok := d.topicExternal(t.Slug); ok {
+		d.setDormant(t.Slug, false)
 		d.refreshExtSessions(true)
 		d.notify(s, extNotice(t, e)) // the card stays: pick another topic
-		return
+		return false
 	}
+	return true
+}
+
+func (d *desk) finishTopicPick(s *deskSession, t topicInfo, isNew bool) {
+	d.setDormant(t.Slug, false)
 	d.noteRecentTopic(t.Slug)
-	if dir := d.org.CodexTopics[t.Slug]; dir != "" {
-		s.cwd = dir
-	}
 	s.pickPending = false
 	if isNew && t.Title != "" {
+		rememberNewTopic(t)
 		if d.org.TopicTitles == nil {
 			d.org.TopicTitles = map[string]string{}
 		}
@@ -471,15 +505,54 @@ func (d *desk) pickTopic(s *deskSession, t topicInfo, isNew bool) {
 		d.sendTo(s, "Load the assigned kmem topic briefing and checkpoint. Tell me where the work stands and wait for my next instruction.")
 		return
 	}
+	if s.running() {
+		p := topicPromptFor(t, d.kmemFeatureCached(topicBriefingFeature), isNew)
+		d.sendResume(s, t.Slug, p)
+		return
+	}
 	go func() {
 		p := d.topicPrompt(t, isNew)
-		d.do(func() { d.sendResume(s, t.Slug, p) })
+		d.do(func() {
+			if d.sessions[s.id] == s {
+				d.sendResume(s, t.Slug, p)
+			}
+		})
 	}()
 }
 
-// pickNewTopic: "New topic…" with a free name. A name that is an existing
-// topic opens that topic.
+// A matching name opens the existing topic. A fresh name first opens setup.
 func (d *desk) pickNewTopic(s *deskSession, text string) {
+	d.pickTopicByTitle(s, text, func(t topicInfo) {
+		defaults := topicSessionSettings{Model: s.model, Mode: s.mode, Cwd: s.cwd, Codex: s.codex}
+		d.configureTopicSession(s, t, true, defaults)
+	})
+}
+
+func (d *desk) configureTopicSession(s *deskSession, t topicInfo, isNew bool, settings topicSessionSettings) {
+	if !d.pendingTopicTab(s) || s.cancelTopicLaunch != nil {
+		return
+	}
+	draft := &deskSession{model: settings.Model, mode: settings.Mode, cwd: settings.Cwd, codex: settings.Codex,
+		lastClaude: s.lastClaude, codexDefaultModel: s.codexDefaultModel}
+	d.showNewTopicSetup(draft, t.Title, func(model, mode string, preset *localModelPreset) {
+		if !d.pendingTopicTab(s) {
+			return
+		}
+		if preset != nil {
+			model = preset.modelID()
+		}
+		settings.Model, settings.Mode = model, mode
+		settings.Preset = preset != nil
+		start := func(t topicInfo) { d.startTopicSession(s, t, isNew, settings, preset) }
+		if isNew {
+			d.pickTopicByTitle(s, t.Title, start)
+		} else {
+			start(t)
+		}
+	})
+}
+
+func (d *desk) pickTopicByTitle(s *deskSession, text string, create func(topicInfo)) {
 	title := strings.TrimSpace(text)
 	if title == "" || !s.pickPending {
 		return
@@ -493,9 +566,107 @@ func (d *desk) pickNewTopic(s *deskSession, text string) {
 		d.pickTopic(s, t, false)
 		return
 	}
-	t := topicInfo{Slug: slug, Title: title, Scope: []string{slug}}
-	rememberNewTopic(t)
-	d.pickTopic(s, t, true)
+	create(topicInfo{Slug: slug, Title: title, Scope: []string{slug}})
+}
+
+func (d *desk) pendingTopicTab(s *deskSession) bool {
+	return d.sessions[s.id] == s && s.pickPending && slices.Contains(d.tabs, s.id)
+}
+
+func (d *desk) showTopicPicker(s *deskSession) {
+	s.pickPending = true
+	for _, v := range d.allViews() {
+		if v.s == s {
+			v.rebuild()
+		}
+	}
+	d.updateChrome()
+}
+
+func (d *desk) startTopicSession(s *deskSession, t topicInfo, isNew bool, settings topicSessionSettings, selected *localModelPreset) {
+	if !d.pendingTopicTab(s) || s.cancelTopicLaunch != nil || !d.canPickTopic(s, t) {
+		return
+	}
+	if !settings.Preset {
+		d.launchTopicSession(s, t, isNew, settings, nil)
+		return
+	}
+	preset, found := d.localPreset(settings.Model)
+	if !found && !isNew && selected == nil {
+		d.notify(s, "The saved local model preset is unavailable. Choose a model for this topic.")
+		d.configureTopicSession(s, t, false, settings)
+		return
+	}
+	if !found || selected != nil && !sameLocalPreset(preset, *selected) {
+		d.notify(s, "The local model preset for this topic is unavailable.")
+		return
+	}
+	s.cancelTopicLaunch = d.acquireLocalPreset(preset, func(lease *localserver.Lease, err error) {
+		s.cancelTopicLaunch = nil
+		if !d.pendingTopicTab(s) {
+			lease.Release()
+			return
+		}
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				d.notify(s, fmt.Sprintf("Could not start %s: %v", preset.Name, err))
+			}
+			return
+		}
+		if !d.canPickTopic(s, t) {
+			lease.Release()
+			return
+		}
+		if current, ok := d.localPreset(settings.Model); !ok || !sameLocalPreset(current, preset) {
+			lease.Release()
+			d.notify(s, "The local model preset changed while starting the topic. Try again.")
+			return
+		}
+		if known, ok := cachedTopic(t.Slug); isNew && ok {
+			lease.Release()
+			d.pickTopic(s, known, false)
+			return
+		}
+		d.launchTopicSession(s, t, isNew, settings, lease)
+	})
+}
+
+func (d *desk) launchTopicSession(s *deskSession, t topicInfo, isNew bool, settings topicSessionSettings, lease *localserver.Lease) {
+	previous := topicSessionSettings{Model: s.model, Mode: s.mode, Cwd: s.cwd, Codex: s.codex}
+	previousTopic, previousDir := d.org.Kmem[s.id], d.org.CodexTopics[t.Slug]
+	previousFailure := s.failed
+	s.model, s.mode, s.cwd, s.codex = settings.Model, settings.Mode, settings.Cwd, settings.Codex
+	d.localModeGuard(s)
+	d.org.Kmem[s.id] = t.Slug // ensureProcess uses the topic to start its coordinator
+	if lease != nil {
+		s.setPresetLease(s.model, lease)
+	}
+	if err := d.ensureProcess(s); err != nil {
+		s.releasePreparedPreset()
+		s.model, s.mode, s.cwd, s.codex = previous.Model, previous.Mode, previous.Cwd, previous.Codex
+		s.failed = previousFailure
+		putMapValue(d.org.Kmem, s.id, previousTopic)
+		if d.org.CodexTopics[t.Slug] != previousDir {
+			putMapValue(d.org.CodexTopics, t.Slug, previousDir)
+			d.saveOrgQuiet()
+		}
+		d.notify(s, "Could not start the topic session: "+err.Error())
+		return
+	}
+	if d.org.TopicSessions == nil {
+		d.org.TopicSessions = map[string]topicSessionSettings{}
+	}
+	settings.Mode = s.mode
+	d.org.TopicSessions[t.Slug] = settings
+	d.finishTopicPick(s, t, isNew)
+}
+
+func putMapValue(m map[string]string, key, value string) {
+	if value == "" {
+		delete(m, key)
+	} else {
+		m[key] = value
+	}
 }
 
 // openTopic: the one entry for paths that start a topic session outside the
@@ -535,11 +706,16 @@ func (d *desk) openTopicInfo(t topicInfo, isNew bool, cwd string) *deskSession {
 	if _, ext := d.topicExternal(t.Slug); ext {
 		return nil // live outside Quill Desktop (K6): refused, no tab
 	}
-	if dir := d.org.CodexTopics[t.Slug]; dir != "" {
+	_, configured := d.org.TopicSessions[t.Slug]
+	if dir := d.org.CodexTopics[t.Slug]; !configured && dir != "" {
 		return d.openCodexTopic(t, dir)
 	}
 	ns := d.createSession(cwd, "default", "default")
-	ns.pickPending = true
+	if configured {
+		d.showTopicPicker(ns)
+	} else {
+		ns.pickPending = true
+	}
 	d.pickTopic(ns, t, isNew)
 	return ns
 }

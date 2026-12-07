@@ -548,6 +548,9 @@ func (d *desk) resumeHandoffNamed(name string) *deskSession {
 		d.open(owner.id)
 		return owner
 	}
+	if _, configured := d.org.TopicSessions[name]; configured {
+		return d.openTopic(name)
+	}
 	if dir := d.org.CodexTopics[name]; dir != "" {
 		return d.openCodexTopic(topicInfo{Slug: name, Title: topicTitle(name)}, dir)
 	}

@@ -60,7 +60,7 @@ func TestPickNewTopicNonLatin(t *testing.T) {
 			if got := topicSlugFor(name); got != want { // the card's preview
 				t.Fatalf("preview %q = %q, want %q", name, got, want)
 			}
-			h.d.pickNewTopic(n, name)
+			pickNewTopicWithoutSetup(h.d, n, name)
 			if n.pickPending || h.d.org.Kmem[n.id] != want || h.d.topicOf(n.id) != want {
 				t.Fatalf("pick %q: pending %v kmem %q", name, n.pickPending, h.d.org.Kmem[n.id])
 			}

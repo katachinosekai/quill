@@ -346,6 +346,11 @@ func (d *desk) finishAgentHandoff(old *deskSession, h *agentHandoff, saved strin
 			delete(d.org.CodexTopics, name)
 			d.saveOrgQuiet()
 		}
+		if _, configured := d.org.TopicSessions[name]; h.target == nil && configured {
+			_, preset := d.localPreset(next.model)
+			d.org.TopicSessions[name] = topicSessionSettings{Model: next.model, Mode: next.mode, Cwd: next.cwd, Codex: next.codex, Preset: preset}
+			d.saveOrgQuiet()
+		}
 		next.queue = append(next.queue, old.queue...)
 		old.queue = nil
 		if h.target == nil {

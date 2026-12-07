@@ -28,6 +28,19 @@ func cardWidgets(h *harness) (*widget.Entry, *widget.Button) {
 	return e, b
 }
 
+func pickNewTopicWithoutSetup(d *desk, s *deskSession, title string) {
+	d.pickTopicByTitle(s, title, func(t topicInfo) { d.pickTopic(s, t, true) })
+}
+
+func acceptNewTopicDefaults(t *testing.T, h *harness, s *deskSession) {
+	t.Helper()
+	if !s.pickPending || h.d.org.Kmem[s.id] != "" {
+		t.Fatal("the topic was committed before setup")
+	}
+	tapDialogButton(t, h, "Next")
+	tapDialogButton(t, h, "Use defaults")
+}
+
 func TestNewTopicFromCardButton(t *testing.T) {
 	for _, name := range []string{"Garden Planner", "BETA"} {
 		h := newHarness(t)
@@ -49,6 +62,9 @@ func TestNewTopicFromCardButton(t *testing.T) {
 			e.SetText(name)
 			_, b = cardWidgets(h)
 			test.Tap(b)
+			if name == "Garden Planner" {
+				acceptNewTopicDefaults(t, h, s)
+			}
 			if s.pickPending {
 				t.Fatalf("%s: tab still on the card after Open", name)
 			}
@@ -82,6 +98,7 @@ func TestNewTopicFromCardWithSessionsFeature(t *testing.T) {
 		e.SetText("Garden Planner")
 		_, b = cardWidgets(h)
 		test.Tap(b)
+		acceptNewTopicDefaults(t, h, s)
 		if s.pickPending || h.d.org.Kmem[s.id] != "garden-planner" || h.d.org.Titles[s.id] != "Garden Planner" {
 			t.Fatalf("not opened: %v %q", s.pickPending, h.d.org.Kmem[s.id])
 		}
@@ -117,6 +134,7 @@ func TestRefusedNewTopicKeepsCard(t *testing.T) {
 		e.SetText("Garden Planner")
 		_, b = cardWidgets(h)
 		test.Tap(b)
+		acceptNewTopicDefaults(t, h, s)
 		if s.pickPending || h.d.org.Kmem[s.id] != "garden-planner" {
 			t.Fatal("a second try opens the topic")
 		}

@@ -190,7 +190,7 @@ func TestOpenTopicCard(t *testing.T) {
 		if !n.pickPending {
 			t.Fatal("kmem is the kmem window, never a tab")
 		}
-		h.d.pickNewTopic(n, "Garden Planner")
+		pickNewTopicWithoutSetup(h.d, n, "Garden Planner")
 		if h.d.org.Kmem[n.id] != "garden-planner" || h.d.org.Titles[n.id] != "Garden Planner" || h.d.topicOf(n.id) != "garden-planner" {
 			t.Fatalf("new topic: %q %q", h.d.org.Kmem[n.id], h.d.org.Titles[n.id])
 		}
