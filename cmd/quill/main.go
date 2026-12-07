@@ -163,6 +163,7 @@ func runWindowWith(claudeBin, sock string) int {
 		SessionsDir:  live.DefaultDir(),
 		ClaudeBin:    claudeBin,
 	})
+	defer d.localLauncher.Close()
 	d.animate = true
 	d.kwin = newKwinRules()
 	// One-time move to topic tabs once kmem has the end-of-session check

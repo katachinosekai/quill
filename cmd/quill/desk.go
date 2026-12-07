@@ -28,6 +28,7 @@ import (
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/codex"
 	"github.com/katachinosekai/quill/internal/live"
+	"github.com/katachinosekai/quill/internal/localserver"
 	"github.com/katachinosekai/quill/internal/protocol"
 	"github.com/katachinosekai/quill/internal/session"
 	"github.com/katachinosekai/quill/internal/transcript"
@@ -72,6 +73,11 @@ func (s status) String() string {
 }
 
 type deskSession struct {
+	presetLease      *localserver.Lease
+	presetLeaseModel string
+	presetLeaseProc  *session.Process
+	presetStarting   bool
+
 	codexEffort, codexDefaultModel string
 	pendingRevision                *approvalRevision
 	codexWaiting, codexWorkers     bool
@@ -230,6 +236,7 @@ type sideRow struct {
 }
 
 type desk struct {
+	localLauncher  localserver.Manager
 	peerMessages   *peerMessages // mutated on the UI thread
 	statusRun      bool          // the status ticker runs (status.go)
 	nameClose      func()
@@ -521,6 +528,7 @@ func newDesk(a fyne.App, w fyne.Window, cfg config) *desk {
 	}
 	d.pcLock = newPCLock()
 	d.takeOverUnlocks() // before initPhone: the phone server starts with them
+	d.launchPreset = d.startPresetSession
 	d.applyLocalServers()
 	d.pcNote = map[string]string{}
 	d.loadOrg()
@@ -1704,7 +1712,13 @@ func (d *desk) ensureProcess(s *deskSession) error {
 			return fmt.Errorf("kmem topic %q is already in use outside Quill Desktop", name)
 		}
 	}
-	if err := d.checkOllama(s.model); err != nil {
+	if _, preset := d.localPreset(s.model); preset {
+		if !s.presetReady() {
+			err := errors.New("the saved local model is not ready. Start it from Local Models or resume the session")
+			s.failed = err.Error()
+			return err
+		}
+	} else if err := d.checkOllama(s.model); err != nil {
 		s.failed = err.Error()
 		return err
 	}
@@ -1781,6 +1795,7 @@ func (d *desk) adopt(s *deskSession, p *session.Process) {
 	s.persisted = true
 	d.ownPIDs.Store(p.PID(), true)
 	d.keepSession(s)
+	d.bindPresetLease(s, p)
 	go func() {
 		<-p.Done()
 		err := p.ExitError()
@@ -2193,6 +2208,9 @@ func (d *desk) takeOverThen(s *deskSession, t live.Process, text string, after f
 func (d *desk) sendTo(s *deskSession, text string) {
 	if s.agentHandoff != nil || s.restartActive || s.pendingRevision != nil || s.codexUpgrading {
 		d.enqueue(s, text)
+		return
+	}
+	if d.prepareExistingPreset(s, func() { d.sendTo(s, text) }) {
 		return
 	}
 	d.deliverTurn(s, text, s.steerCodexMessage())
