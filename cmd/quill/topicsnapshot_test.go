@@ -207,6 +207,8 @@ func TestTopicsTabShowsSnapshot(t *testing.T) {
 
 func TestPhoneTopicsSnapshot(t *testing.T) {
 	h, a := topicPhone(t, true)
+	savedAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	recentAlpha := strings.Replace(snapAlpha, "2026-11-23T10:00:00-08:00", savedAt.Format(time.RFC3339), 1)
 	prev := h.d.kmemRun
 	h.d.kmemRun = func(prog string, args ...string) (string, error) {
 		switch strings.Join(args, " ") {
@@ -215,7 +217,7 @@ func TestPhoneTopicsSnapshot(t *testing.T) {
 		case "handoff list --json":
 			return snapHandoffs, nil
 		case "handoff get alpha --json":
-			return snapAlpha, nil
+			return recentAlpha, nil
 		case "scope alpha --json":
 			return `{"scope": {"topic": "alpha", "topics": ["alpha"], "title": null}, "api": 1}`, nil
 		case "scope beta --json":
@@ -234,8 +236,7 @@ func TestPhoneTopicsSnapshot(t *testing.T) {
 	if al == nil || al["status"] != "alpha is half done" || al["snapshotBy"] != "alpha" || al["snapshotOld"] != nil {
 		t.Fatalf("alpha keeps its fields and gains the snapshot: %v", al)
 	}
-	want, _ := time.Parse(time.RFC3339, "2026-11-23T10:00:00-08:00")
-	if al["snapshotAt"] != float64(want.UnixMilli()) {
+	if al["snapshotAt"] != float64(savedAt.UnixMilli()) {
 		t.Fatalf("snapshotAt: %v", al["snapshotAt"])
 	}
 	qs, _ := al["questions"].([]any)
