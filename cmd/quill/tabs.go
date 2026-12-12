@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,12 +33,16 @@ func (d *desk) loadTabs() {
 	if b := d.app.Preferences().String("tabs"); b != "" {
 		_ = json.Unmarshal([]byte(b), &d.tabs)
 	}
+	d.tabs = slices.DeleteFunc(d.tabs, func(id string) bool {
+		return strings.HasPrefix(id, remotePrefix) || d.hiddenID(id, "")
+	})
+	d.startupTabs = slices.Clone(d.tabs)
 }
 
 func (d *desk) saveTabs() {
 	keep := []string{}
 	for _, id := range d.tabs {
-		if !strings.HasPrefix(id, remotePrefix) { // other PCs: memory only
+		if !strings.HasPrefix(id, remotePrefix) && !d.hiddenID(id, "") { // other PCs: memory only
 			keep = append(keep, id)
 		}
 	}
@@ -48,6 +53,12 @@ func (d *desk) saveTabs() {
 	// changes it.
 	if d.list != nil && d.search != nil && d.listTheme != nil {
 		d.rebuildRows()
+	}
+}
+
+func (d *desk) rememberTabFocus() {
+	if s := d.current; s != nil && slices.Contains(d.tabs, s.id) && !strings.HasPrefix(s.id, remotePrefix) && !d.hiddenID(s.id, "") {
+		d.app.Preferences().SetString("lastTab", s.id)
 	}
 }
 
@@ -668,12 +679,12 @@ func (d *desk) reopenLastTab() {
 		return
 	}
 	id := d.app.Preferences().String("lastTab")
-	if _, ok := d.infos[id]; ok {
+	if slices.Contains(d.tabs, id) && d.session(id) != nil {
 		d.open(id)
 		return
 	}
 	for i := len(d.tabs) - 1; i >= 0; i-- {
-		if _, ok := d.infos[d.tabs[i]]; ok {
+		if d.session(d.tabs[i]) != nil {
 			d.open(d.tabs[i])
 			return
 		}

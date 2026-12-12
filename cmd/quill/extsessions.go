@@ -48,7 +48,13 @@ func resetExtSessions() {
 // UI thread. Only sessions kmem reports "live" count; "gone" and "unknown"
 // (kmem cannot tell) are never shown as live.
 func (d *desk) loadExtSessions() []extSession {
+	list, _ := d.readExtSessions()
+	return list
+}
+
+func (d *desk) readExtSessions() ([]extSession, bool) {
 	var list []extSession
+	ok := true
 	if d.kmemHasFeature(extSessionsFeature) {
 		var r struct {
 			Sessions []struct {
@@ -57,7 +63,8 @@ func (d *desk) loadExtSessions() []extSession {
 				Live    string `json:"live"`
 			} `json:"sessions"`
 		}
-		if d.kmemJSON(&r, "sessions", "--live") {
+		ok = d.kmemJSON(&r, "sessions", "--live")
+		if ok {
 			for _, s := range r.Sessions {
 				if s.Live == "live" && s.Session != "" && strings.TrimSpace(s.Name) != "" {
 					list = append(list, extSession{ID: s.Session, Name: strings.TrimSpace(s.Name)})
@@ -68,7 +75,7 @@ func (d *desk) loadExtSessions() []extSession {
 	extCache.mu.Lock()
 	extCache.list, extCache.at, extCache.loaded, extCache.busy = list, time.Now(), true, false
 	extCache.mu.Unlock()
-	return list
+	return list, ok
 }
 
 // refreshExtSessions reloads the cache in the background when it is older

@@ -54,6 +54,9 @@ type sideOrg struct {
 	TopicTitles map[string]string `json:"topicTitles,omitempty"`
 	// TopicSessions holds the launch settings selected when a topic was created.
 	TopicSessions map[string]topicSessionSettings `json:"topicSessions,omitempty"`
+	// TabTopics records slugs previously opened as topic coordinators so a
+	// cold start can recognize their tabs before kmem has loaded its topics.
+	TabTopics map[string]bool `json:"tabTopics,omitempty"`
 	// CodexTopics maps a kmem topic to its working folder for a fresh session.
 	CodexTopics map[string]string `json:"codexTopics,omitempty"`
 	// Dormant: topic slugs hidden from the "Open a topic" list until opened

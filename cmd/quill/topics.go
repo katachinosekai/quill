@@ -171,7 +171,12 @@ func buildTopics(topicsOut string, labels map[string]kmemSessionCfg, tasks []kme
 // loadTopics reads the topics from kmem (not on the UI thread) and caches
 // them for isTopic.
 func (d *desk) loadTopics() []topicInfo {
-	topicsOut, _ := d.runKmem("kmem", "topics")
+	list, _ := d.readTopics()
+	return list
+}
+
+func (d *desk) readTopics() ([]topicInfo, error) {
+	topicsOut, err := d.runKmem("kmem", "topics")
 	var ts struct {
 		Tasks []kmemTask `json:"tasks"`
 	}
@@ -194,7 +199,7 @@ func (d *desk) loadTopics() []topicInfo {
 	topicCache.mu.Lock()
 	topicCache.list, topicCache.at, topicCache.loaded, topicCache.busy = list, time.Now(), true, false
 	topicCache.mu.Unlock()
-	return list
+	return list, err
 }
 
 // topicScopeFeature: the `kmem version --json` feature of `kmem scope T` and
@@ -500,9 +505,10 @@ func (d *desk) finishTopicPick(s *deskSession, t topicInfo, isNew bool) {
 	s.kmemNew = false // the topic prompt names the kmem name itself
 	d.org.Titles[s.id] = t.Title
 	d.org.Kmem[s.id] = t.Slug
+	d.rememberTabTopic(t.Slug)
 	d.afterPick(s, false)
 	if s.codex {
-		d.sendTo(s, "Load the assigned kmem topic briefing and checkpoint. Tell me where the work stands and wait for my next instruction.")
+		d.sendTo(s, codexTopicWelcome)
 		return
 	}
 	if s.running() {

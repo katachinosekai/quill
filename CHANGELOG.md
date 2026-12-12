@@ -1,3 +1,8 @@
+# Quill 0.1.33
+
+- Quill reopens the topic tabs that were open when it last ran, in the same order and with the previous tab selected. On a fresh launch, topic tabs start new coordinator sessions with their saved settings.
+- If a topic cannot start, its tab stays open so you can retry. Quill avoids starting a duplicate coordinator for a topic already open in another session.
+
 # Quill 0.1.32
 
 - The tab-bar plus opens a new tab like Ctrl+T.

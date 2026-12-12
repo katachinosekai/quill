@@ -132,13 +132,16 @@ func (d *desk) codexTopic(s *deskSession) string {
 	return topic
 }
 
+const codexTopicWelcome = "Load the assigned kmem topic briefing and checkpoint. Tell me where the work stands and wait for my next instruction."
+
 func (d *desk) openCodexTopic(t topicInfo, cwd string) *deskSession {
 	s := d.addSessionWithBackend(cwd, "default", "default", false, true)
 	d.org.Titles[s.id], d.org.Kmem[s.id] = t.Title, t.Slug
+	d.rememberTabTopic(t.Slug)
 	d.saveOrgQuiet()
 	d.addTab(s.id)
 	d.open(s.id)
-	d.sendTo(s, "Load the assigned kmem topic briefing and checkpoint. Tell me where the work stands and wait for my next instruction.")
+	d.sendTo(s, codexTopicWelcome)
 	return s
 }
 

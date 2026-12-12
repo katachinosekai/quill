@@ -60,8 +60,12 @@ func (d *desk) staleTab(id string) bool {
 }
 
 func (d *desk) pruneStaleTabs() {
+	d.pruneStaleTabsExcept(nil)
+}
+
+func (d *desk) pruneStaleTabsExcept(keep func(string) bool) {
 	for _, id := range append([]string(nil), d.tabs...) {
-		if d.staleTab(id) {
+		if d.staleTab(id) && (keep == nil || !keep(id)) {
 			d.closeTab(id)
 		}
 	}

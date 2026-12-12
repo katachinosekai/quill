@@ -377,6 +377,7 @@ type desk struct {
 	viewBox           *fyne.Container
 	groups            []bookGroup
 	tabs              []string
+	startupTabs       []string // saved before the UI and command socket can change the tab list
 	tabBar            *fyne.Container
 	bookBar           *fyne.Container
 	tabSig            string
@@ -1544,9 +1545,7 @@ func (d *desk) open(id string) {
 	d.current = s
 	s.touched = time.Now()
 	d.addTab(s.id)
-	if s.persisted || d.infos[s.id].ID != "" {
-		d.app.Preferences().SetString("lastTab", s.id)
-	}
+	d.rememberTabFocus()
 	defer d.syncPanes()
 	if !d.rowShown(id) {
 		d.rebuildRows()
@@ -1683,6 +1682,7 @@ func (d *desk) addSessionWithBackend(cwd, model, mode string, show, useCodex boo
 	}
 	d.current = s
 	d.addTab(id)
+	d.rememberTabFocus()
 	d.rebuildRows()
 	d.chat.show(s)
 	d.updateChrome()
@@ -2783,12 +2783,13 @@ func (d *desk) refresh() {
 
 func (d *desk) watch(ctx context.Context) {
 	d.refresh()
-	if st := d.restore; st != nil {
-		d.restore = nil
-		d.do(func() { d.applyRestore(st) })
+	st := d.restore
+	d.restore = nil
+	var topicsReady coldTabReadiness
+	if st == nil {
+		topicsReady = d.prepareColdTabs()
 	}
-	d.do(d.pruneStaleTabs)
-	d.do(d.reopenLastTab)
+	d.do(func() { d.finishStartupTabs(st, topicsReady) })
 	d.do(d.assistantsBoot)
 	d.do(func() { d.pollPeerMessages(time.Now()) })
 	go d.watchBinary(ctx)

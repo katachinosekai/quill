@@ -491,6 +491,7 @@ func (d *desk) focusPane(p *pane) {
 	d.focused = p
 	d.chat = p.view
 	d.current = p.view.s
+	d.rememberTabFocus()
 	d.syncPanes()
 	d.updateChrome()
 	d.refreshSidebar()
