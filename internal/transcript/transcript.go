@@ -21,21 +21,22 @@ import (
 const DirectLocalEntrypoint = "quill-direct-local"
 
 type Info struct {
-	ID         string
-	Path       string
-	Cwd        string
-	Title      string
-	Named      bool
-	Last       time.Time
-	Messages   int
-	Entrypoint string
-	Model      string
-	Mode       string
-	Kmem       string
-	Usage      Tokens
-	Days       map[string]Tokens
-	ModTime    time.Time
-	Size       int64
+	ID               string
+	Path             string
+	Cwd              string
+	Title            string
+	Named            bool
+	Last             time.Time
+	Messages         int
+	Entrypoint       string
+	Model            string
+	LegacyLocalModel string // Claude logs can include a third-party provider model ID.
+	Mode             string
+	Kmem             string
+	Usage            Tokens
+	Days             map[string]Tokens
+	ModTime          time.Time
+	Size             int64
 }
 
 func DefaultRoot() string {
@@ -156,18 +157,19 @@ func (s *Scanner) Scan() ([]Info, error) {
 }
 
 type scanRec struct {
-	Type        string          `json:"type"`
-	IsMeta      bool            `json:"isMeta"`
-	IsSidechain bool            `json:"isSidechain"`
-	Timestamp   string          `json:"timestamp"`
-	Cwd         string          `json:"cwd"`
-	Entrypoint  string          `json:"entrypoint"`
-	Model       string          `json:"model"`
-	Mode        string          `json:"permissionMode"`
-	AiTitle     string          `json:"aiTitle"`
-	CustomTitle string          `json:"customTitle"`
-	Summary     string          `json:"summary"`
-	Message     json.RawMessage `json:"message"`
+	Type           string          `json:"type"`
+	IsMeta         bool            `json:"isMeta"`
+	IsSidechain    bool            `json:"isSidechain"`
+	Timestamp      string          `json:"timestamp"`
+	Cwd            string          `json:"cwd"`
+	Entrypoint     string          `json:"entrypoint"`
+	Model          string          `json:"model"`
+	RequestedModel string          `json:"requestedModel"`
+	Mode           string          `json:"permissionMode"`
+	AiTitle        string          `json:"aiTitle"`
+	CustomTitle    string          `json:"customTitle"`
+	Summary        string          `json:"summary"`
+	Message        json.RawMessage `json:"message"`
 }
 
 var interesting = [][]byte{
@@ -272,6 +274,13 @@ func (fs *fileScan) line(line []byte, info *Info) {
 		var m protocol.Message
 		if json.Unmarshal(rec.Message, &m) != nil {
 			return
+		}
+		if rec.Type == "assistant" && info.Entrypoint != DirectLocalEntrypoint {
+			if legacyProviderModel(rec.RequestedModel) {
+				info.LegacyLocalModel = rec.RequestedModel
+			} else if legacyProviderModel(m.Model) {
+				info.LegacyLocalModel = m.Model
+			}
 		}
 		if rec.Type == "assistant" && m.Usage != nil && m.ID != "" {
 			day := ""
@@ -527,4 +536,13 @@ func getReader(f io.Reader) *bufio.Reader {
 	r := readerPool.Get().(*bufio.Reader)
 	r.Reset(f)
 	return r
+}
+
+func legacyProviderModel(model string) bool {
+	switch model {
+	case "", "<synthetic>", "default", "claude", "fable", "opus", "sonnet", "haiku":
+		return false
+	default:
+		return !strings.HasPrefix(model, "claude-")
+	}
 }

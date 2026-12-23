@@ -94,18 +94,20 @@ func (d *desk) restoreSessions(st *restoreState) {
 			d.sessions[id] = s
 			d.created[id] = true
 		}
-		s.codex = s.codex || m.Codex
+		legacy := !s.codex && legacyLocalModel(s.model)
+		s.codex = s.codex || m.Codex && !legacy
 		s.codexEffort, s.codexDefaultModel = m.CodexEffort, m.CodexDefaultModel
-		if session.DirectLocalModel(m.Model) {
+		direct := session.DirectLocalModel(m.Model) && !legacy
+		if direct {
 			s.cwd, s.persisted = m.Cwd, m.Persisted
 		}
-		if (s.codex || session.DirectLocalModel(m.Model)) && len(st.CodexChats[id]) > 0 {
+		if (s.codex || direct) && len(st.CodexChats[id]) > 0 {
 			if live, err := chat.RestoreLive(st.CodexChats[id]); err == nil {
 				s.conv, s.loaded = live, true
 				d.noteWindow(s)
 			}
 		}
-		if m.Model != "" {
+		if m.Model != "" && (!legacy || legacyLocalModel(m.Model)) {
 			s.model = m.Model
 		}
 		if m.Mode != "" {

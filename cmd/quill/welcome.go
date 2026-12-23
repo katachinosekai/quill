@@ -28,7 +28,7 @@ const (
 	prefSTTOff         = "sttOff"
 	welcomeOnline      = "Online: Claude (needs a Claude sign-in)"
 	welcomeCodex       = "Online: Codex (uses your Codex configuration)"
-	welcomeLocal       = "Local: an open-weight model through Ollama, on this PC"
+	welcomeLocal       = "Direct local: an open-weight model from a configured server"
 	welcomeRules       = "Default rules (recommended for beginners)"
 	welcomeNoRules     = "No rules (advanced: write your own, or none)"
 	welcomeVoiceOff    = "Off (no speech to text)"
@@ -114,8 +114,8 @@ func (d *desk) applyWelcome(c welcomeChoices) []string {
 	if c.Codex {
 		done = append(done, "New sessions use Codex with your existing configuration.")
 	} else if c.Local {
-		p.SetString("newModel", c.LocalModel)
-		done = append(done, "New sessions use the local model "+strings.TrimPrefix(c.LocalModel, "ollama:")+".")
+		p.SetString("newModel", newSessionLocalRoute(c.LocalModel))
+		done = append(done, "New sessions use Direct local with "+session.LocalModel(c.LocalModel)+".")
 	} else {
 		p.SetString("newModel", "default")
 		done = append(done, "New sessions use Claude online.")
@@ -219,18 +219,25 @@ func (d *desk) showWelcome(after func()) {
 	}
 	gb := memoryGB()
 	local := suggestLocal(gb)
+	if current := d.app.Preferences().String("newModel"); session.LocalModel(current) != "" {
+		local = session.LocalRoute(current)
+	}
 	localNote := caption("")
 	localNote.Wrapping = fyne.TextWrapWord
 	syncLocal := func() {
 		if model.Selected != welcomeLocal {
-			localNote.SetText("You can switch any session between online and local later with the Online/Local button under the message box.")
+			localNote.SetText("Use the backend button under the message box to choose a provider before starting a session.")
 			return
 		}
 		text := "Suggested for this computer: " + strings.TrimPrefix(local, "ollama:")
 		if gb > 0 {
 			text += " (" + strconv.Itoa(gb) + " GB memory)"
 		}
-		text += ". Needs Ollama; Settings → Local models installs it and pulls models."
+		if strings.HasPrefix(local, session.LocalPrefix) {
+			text += ". Use Settings → Local models to set up Ollama."
+		} else {
+			text += ". Direct local uses the configured Anthropic Messages endpoint."
+		}
 		localNote.SetText(text)
 	}
 	model.OnChanged = func(string) { syncLocal() }
@@ -440,17 +447,10 @@ func (d *desk) newSessionModelSetting() fyne.CanvasObject {
 			d.app.Preferences().SetString("newModel", directLocalRoute(route))
 			return
 		}
-		name := strings.TrimPrefix(v, "Local: ")
-		for _, m := range d.localModelList() {
-			if strings.TrimPrefix(m, "ollama:") == name {
-				d.app.Preferences().SetString("newModel", m)
-				return
-			}
-		}
-		d.app.Preferences().SetString("newModel", "ollama:"+name)
+
 	}
 	return container.NewVBox(container.NewBorder(nil, nil, widget.NewLabel("New sessions use"), nil, sel),
-		caption("Each session can still switch with the Online/Local button under the message box."))
+		caption("Choose another provider from the backend menu before starting a new tab."))
 }
 
 const (
@@ -483,18 +483,15 @@ func (d *desk) syncNewSessionSetting() {
 		return
 	}
 	opts := []string{optNewOnline, optNewCodex}
-	for _, m := range d.localModelList() {
-		opts = append(opts, "Local: "+strings.TrimPrefix(m, "ollama:"), backendDirectLocal+": "+m)
+	for _, m := range d.directLocalModelList() {
+		opts = append(opts, backendDirectLocal+": "+session.LocalRoute(m))
 	}
 	cur := d.app.Preferences().StringWithFallback("newModel", "default")
 	want := optNewOnline
 	if d.app.Preferences().Bool(prefNewCodex) {
 		want = optNewCodex
 	} else if isLocal(cur) {
-		want = "Local: " + strings.TrimPrefix(cur, "ollama:")
-		if session.DirectLocalModel(cur) {
-			want = backendDirectLocal + ": " + session.LocalRoute(cur)
-		}
+		want = backendDirectLocal + ": " + session.LocalRoute(cur)
 		if !contains(opts, want) {
 			opts = append(opts, want)
 		}

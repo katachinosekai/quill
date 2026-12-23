@@ -147,7 +147,7 @@ func sessionRestartBlocker(s *deskSession) string {
 		return "the current session operation to finish"
 	case s.conv.Background() != 0 || s.codexWorkers || len(s.agentGrants) != 0 || len(s.planWork) != 0:
 		return "background work to finish"
-	case s.inTurn || s.proc.Busy() || s.conv.Busy || s.conv.Working() > 0:
+	case s.inTurn || s.running() && s.proc.Busy() || s.conv.Busy || s.conv.Working() > 0:
 		return "the current turn to finish"
 	case len(s.queue) != 0 || s.qedit != nil:
 		return "the message queue to clear"

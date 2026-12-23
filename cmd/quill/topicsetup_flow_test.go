@@ -64,7 +64,7 @@ func TestNewTopicCardStartsSelectedLocalPreset(t *testing.T) {
 		e.SetText("Local workshop")
 		_, newTopic := cardWidgets(h)
 		test.Tap(newTopic)
-		selectOption(backendLocal)
+		selectOption(backendDirectLocal)
 		selectOption("topic-test-model (saved preset)")
 		selectOption("plan")
 		tapDialogButton(t, h, "Next")
@@ -74,10 +74,10 @@ func TestNewTopicCardStartsSelectedLocalPreset(t *testing.T) {
 		tapDialogButton(t, h, preset.Name)
 	})
 	h.eventually("selected preset starts the new topic coordinator", func() bool {
-		return s.running() && s.presetReady() && strings.Contains(sentText(s), "This topic is new")
+		return s.running() && s.presetReady()
 	})
 	h.ui(func() {
-		if s.pickPending || s.model != preset.modelID() || s.mode != "plan" || s.cwd != h.proj ||
+		if s.pickPending || s.model != directLocalRoute(preset.modelID()) || s.mode != "plan" || s.cwd != h.proj ||
 			h.d.org.Kmem[s.id] != "local-workshop" || h.d.org.Titles[s.id] != "Local workshop" {
 			t.Fatalf("topic setup lost the selected settings: pending=%v model=%q mode=%q cwd=%q topic=%q title=%q",
 				s.pickPending, s.model, s.mode, s.cwd, h.d.org.Kmem[s.id], h.d.org.Titles[s.id])
@@ -117,7 +117,7 @@ func TestNewTopicChangesBackendAndReopens(t *testing.T) {
 				d.showTopicPicker(s)
 				d.pickNewTopic(s, topic.Title)
 				backend := topicOverlaySelect(t, h, backendChatGPT)
-				if backend.Selected != initial || !slices.Equal(backend.Options, []string{backendChatGPT, claudeAgent, backendLocal, backendDirectLocal}) {
+				if backend.Selected != initial || !slices.Equal(backend.Options, []string{backendChatGPT, claudeAgent, backendDirectLocal}) {
 					t.Fatalf("initial backend %q, choices %v", backend.Selected, backend.Options)
 				}
 				backend.SetSelected(target)

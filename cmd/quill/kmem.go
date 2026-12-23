@@ -385,7 +385,12 @@ func (d *desk) askKmemName(id string) {
 // end-of-session check (endcheck.go) when kmem has it, else through a
 // handoff save.
 func (d *desk) relaunchViaKmem(id, name string) {
-	if d.endCheckFor(d.session(id)) {
+	s := d.session(id)
+	if s != nil && legacyLocalModel(s.model) {
+		d.notify(s, legacyLocalResumeNotice)
+		return
+	}
+	if d.endCheckFor(s) {
 		d.rotateTopic(id)
 		return
 	}
@@ -574,6 +579,10 @@ func (d *desk) kmemAfterTurn(s *deskSession) {
 }
 
 func (d *desk) finishKmemRelaunch(old *deskSession, name, prompt string) {
+	if legacyLocalModel(old.model) {
+		d.notify(old, legacyLocalResumeNotice)
+		return
+	}
 	title, _, _ := d.rowText(old.id)
 	ns := d.replaceWith(old, title)
 	ns.restarting = true

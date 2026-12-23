@@ -92,6 +92,7 @@ type deskSession struct {
 
 	codex          bool
 	agentHandoff   *agentHandoff
+	localMigration *legacyLocalMigration
 	id             string
 	cwd            string
 	title          string
@@ -174,6 +175,7 @@ type deskSession struct {
 	loading        bool
 	rcURL          string
 	rcOn           bool
+	rcUpdating     bool
 	rcName         string
 	created        time.Time
 	turnStart      time.Time // when the running turn began (status.go)
@@ -612,20 +614,6 @@ func (d *desk) buildSidebar() fyne.CanvasObject {
 		}
 	})
 	rcChk.Checked = d.autoRC
-	rcLocalChk := widget.NewCheck("Remote Control for local sessions (relayed through claude.ai)", func(on bool) {
-		d.app.Preferences().SetBool("rcLocal", on)
-		for _, s := range d.runningVisible() {
-			if !isLocal(s.model) {
-				continue
-			}
-			if !on && s.rcOn {
-				d.setRemoteControl(s, false)
-			} else if on && !s.rcOn {
-				d.autoRemote(s)
-			}
-		}
-	})
-	rcLocalChk.Checked = d.rcForLocal()
 	planChk := widget.NewCheck("Plan first, then approve all", func(on bool) {
 		d.planFirst = on
 		d.app.Preferences().SetBool("planFirst", on)
@@ -687,7 +675,7 @@ func (d *desk) buildSidebar() fyne.CanvasObject {
 	d.setGeneral.Add(widget.NewSeparator()) // quilloperator.go
 	d.setGeneral.Add(heading("Quill operator"))
 	d.setGeneral.Add(d.quillOpSettings())
-	d.setSessions = container.NewVBox(rcChk, rcLocalChk, widget.NewSeparator(), d.pauseSettings(), widget.NewSeparator(), d.handoffSettings(), widget.NewSeparator(), heading("Devices"), d.buildPhoneRow(), widget.NewSeparator(), heading("Other PCs"), d.remotePCsRow())
+	d.setSessions = container.NewVBox(rcChk, widget.NewSeparator(), d.pauseSettings(), widget.NewSeparator(), d.handoffSettings(), widget.NewSeparator(), heading("Devices"), d.buildPhoneRow(), widget.NewSeparator(), heading("Other PCs"), d.remotePCsRow())
 	openSettings := widget.NewButtonWithIcon("Settings", theme.SettingsIcon(), d.showSettings)
 	openSettings.Importance = widget.LowImportance
 	openSettings.Alignment = widget.ButtonAlignLeading
@@ -1529,6 +1517,8 @@ func (d *desk) session(id string) *deskSession {
 			// A missing route must fail closed instead of selecting Claude.
 			s.model = session.DirectLocalPrefix
 		}
+	} else if model := d.legacyTranscriptRoute(id, info); model != "" {
+		s.model = model
 	}
 	d.sessions[id] = s
 	return s
@@ -1686,7 +1676,13 @@ func (d *desk) addSession(cwd, model, mode string, show bool) *deskSession {
 }
 
 func (d *desk) addSessionWithBackend(cwd, model, mode string, show, useCodex bool) *deskSession {
-	id := session.NewUUID()
+	return d.addSessionWithID(session.NewUUID(), cwd, model, mode, show, useCodex)
+}
+
+func (d *desk) addSessionWithID(id, cwd, model, mode string, show, useCodex bool) *deskSession {
+	if !useCodex {
+		model = newSessionLocalRoute(model)
+	}
 	d.created[id] = true
 	ids := append(d.app.Preferences().StringList("createdSessions"), id)
 	if len(ids) > 2000 {
@@ -1717,6 +1713,12 @@ func (d *desk) canAnswer(s *deskSession) bool {
 }
 
 func (d *desk) ensureProcess(s *deskSession) error {
+	if !s.codex && legacyLocalModel(s.model) {
+		if s.running() && !s.stopping && s.remote == nil {
+			return nil
+		}
+		return errors.New(legacyLocalResumeNotice)
+	}
 	if s.remote != nil {
 		return errors.New("this session runs on " + s.remote.link.conf.Name)
 	}
@@ -1738,11 +1740,6 @@ func (d *desk) ensureProcess(s *deskSession) error {
 	if _, preset := d.localPreset(s.model); preset {
 		if !s.presetReady() {
 			err := errors.New("the saved local model is not ready. Resume the session to reconnect")
-			s.failed = err.Error()
-			return err
-		}
-	} else if !session.DirectLocalModel(s.model) {
-		if err := d.checkOllama(s.model); err != nil {
 			s.failed = err.Error()
 			return err
 		}
@@ -2134,6 +2131,10 @@ func (d *desk) send(text string) {
 	if s != nil && s.remote != nil {
 		// Everything typed in a remote tab, /commands included, goes to that
 		// PC; its Quill answers or refuses (desktop-only commands) there.
+		if legacyLocalNeedsMigration(s) {
+			d.notify(s, "Open the legacy local transcript on its owning Desktop to migrate it to Direct local.")
+			return
+		}
 		d.clearInputFor(s, text)
 		d.sendTo(s, text)
 		return
@@ -2142,6 +2143,10 @@ func (d *desk) send(text string) {
 		return
 	}
 	if s == nil {
+		return
+	}
+	if legacyLocalNeedsMigration(s) {
+		d.notify(s, legacyLocalResumeNotice)
 		return
 	}
 	if s.takeover || s.loading {
@@ -2190,6 +2195,13 @@ func (d *desk) releaseProc(t live.Process) error {
 // text takes the session over without sending anything: the process just
 // resumes (the topic Take over, docs/design/topic-tabs.md §3.2).
 func (d *desk) takeOverThen(s *deskSession, t live.Process, text string, after func(error)) {
+	if legacyLocalNeedsMigration(s) {
+		d.notify(s, legacyLocalResumeNotice)
+		if after != nil {
+			after(errors.New(legacyLocalResumeNotice))
+		}
+		return
+	}
 	s.takeover = true
 	if text != "" {
 		d.input.SetText("")
@@ -2285,6 +2297,10 @@ func (d *desk) deliverTurnWithOrigin(s *deskSession, text string, steer, peer bo
 		defer d.autoStartFailed(s) // auto-approve this message turned on, if it never went out
 	}
 	if s.remote != nil {
+		if legacyLocalNeedsMigration(s) {
+			d.notify(s, "Open the legacy local transcript on its owning Desktop to migrate it to Direct local.")
+			return false
+		}
 		d.remoteWrite(s, "send", map[string]string{"text": text})
 		return true
 	}
@@ -2614,6 +2630,13 @@ func (d *desk) answerQuestions(s *deskSession, it *chat.Item, answers map[string
 }
 
 func (d *desk) setModel(s *deskSession, model string) {
+	if !s.codex && legacyLocalModel(s.model) {
+		d.notify(s, legacyLocalResumeNotice)
+		return
+	}
+	if !s.codex {
+		model = newSessionLocalRoute(model)
+	}
 	if s.model == model {
 		return
 	}
@@ -2635,34 +2658,12 @@ func (d *desk) setModel(s *deskSession, model string) {
 		}
 		return
 	}
-	_, currentPreset := d.localPreset(s.model)
-	_, nextPreset := d.localPreset(model)
-	switchLocal := (session.LocalModel(s.model) == "") != (session.LocalModel(model) == "")
-	switchBackend := switchLocal || model != s.model && (currentPreset || nextPreset)
-	if switchBackend && s.running() && s.conv.Busy {
-		message := "Wait for the current turn to finish before switching model servers."
-		if switchLocal {
-			message = "Wait for the current turn to finish before switching between Claude and a local model."
-		}
-		d.notify(s, message)
-		return
-	}
 	s.model = model
 	d.localModeGuard(s)
 	if !s.running() {
 		return
 	}
 	p := s.proc
-	if switchBackend {
-		s.proc = nil
-		s.inTurn, s.planWait = false, false
-		endAutoApprove(s)
-		s.rcOn, s.rcURL, s.rcName = false, "", ""
-		d.unkeepSession(s.id)
-		go func() { _ = p.Stop(5 * time.Second) }()
-		d.notify(s, "Model set to "+model+". The session restarts on the next message.")
-		return
-	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -2706,10 +2707,10 @@ func (d *desk) notify(s *deskSession, msg string) {
 }
 
 func (d *desk) autoRemote(s *deskSession) {
-	if s.codex || session.DirectLocalModel(s.model) || isHiddenSession(s) {
+	if s.codex || isLocal(s.model) || isHiddenSession(s) {
 		return // the kmem window's assistant never gets Remote Control
 	}
-	if !d.autoRC || s.proc == nil || isLocal(s.model) && !d.rcForLocal() {
+	if !d.autoRC || s.proc == nil {
 		return
 	}
 	p := s.proc
@@ -2732,13 +2733,11 @@ func (d *desk) autoRemote(s *deskSession) {
 }
 
 func (d *desk) setRemoteControl(s *deskSession, on bool) {
-	if s.codex || session.DirectLocalModel(s.model) {
+	if s.codex || session.DirectLocalModel(s.model) || s.rcUpdating {
 		return
 	}
-	if on && isLocal(s.model) && !d.rcForLocal() {
-		s.rcOn = false
-		d.notify(s, "Remote Control is off for local sessions. Turn on “Remote Control for local sessions” in settings to use it here.")
-		d.updateChrome()
+	if on && legacyLocalModel(s.model) {
+		d.notify(s, legacyLocalResumeNotice)
 		return
 	}
 	if on {
@@ -2752,14 +2751,18 @@ func (d *desk) setRemoteControl(s *deskSession, on bool) {
 		d.updateChrome()
 		return
 	}
+	s.rcUpdating = true
 	p := s.proc
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		info, err := p.RemoteControl(ctx, on)
 		d.do(func() {
+			s.rcUpdating = false
+			if s.proc != p {
+				return
+			}
 			if err != nil {
-				s.rcOn = false
 				d.notify(s, "Remote Control failed: "+err.Error())
 			} else {
 				s.rcOn = on
@@ -2893,6 +2896,7 @@ func (d *desk) watch(ctx context.Context) {
 				now := time.Now()
 				d.unloadIdle(now)
 				d.pollSessionRestarts()
+				d.pollLegacyLocalMigrations()
 				d.pollPeerMessages(now)
 			})
 			if n++; n%12 == 0 {

@@ -480,21 +480,18 @@ func (d *desk) assistProbe(a *assistant) {
 	if a.role.blocked != nil && a.role.blocked(d, a) {
 		return
 	}
+	if isLocal(model) {
+		a.state = asPanels
+		d.assistReason(a, "Local models use attended Direct local tabs. Choose an online provider for this assistant in Settings.")
+		return
+	}
 	d.assistReason(a, "Starting "+a.role.name+"...")
 	go func() {
-		reason := ""
-		if isLocal(model) {
-			if err := d.checkOllama(model); err != nil {
-				reason = "The " + a.role.label + " can't start: " + err.Error() + "."
-			} else if !localModelUsesTools(model) {
-				reason = "The local model can't use tools; the assistant needs one that can."
-			}
-		}
 		var saved time.Time
 		prompt := ""
-		if reason == "" && a.role.prompt != nil {
+		if a.role.prompt != nil {
 			prompt = a.role.prompt(d)
-		} else if reason == "" {
+		} else {
 			for _, h := range d.kmemHandoffs() {
 				if h.Name == a.role.name {
 					saved = h.Saved
@@ -504,11 +501,6 @@ func (d *desk) assistProbe(a *assistant) {
 		}
 		d.do(func() {
 			if a.run != run || a.state != asProbing {
-				return
-			}
-			if reason != "" {
-				a.state = asPanels
-				d.assistReason(a, reason)
 				return
 			}
 			d.assistStart(a, model, prompt, saved)

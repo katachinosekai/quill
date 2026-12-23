@@ -374,6 +374,8 @@ func (a *phoneAPI) session(id, group string) apiSession {
 	out := apiSession{ID: id, Tab: a.tabIndex(id), Title: title, Group: group, Status: apiStatus[st], Folder: info.Cwd, Model: "", Mode: "default", Backend: "online", Kmem: d.org.Kmem[id], Tokens: int64(info.Usage.Total())}
 	if info.Entrypoint == transcript.DirectLocalEntrypoint {
 		out.Backend, out.Model, out.Mode = "direct-local", info.Model, firstNonEmpty(info.Mode, "default")
+	} else if model := d.legacyTranscriptRoute(id, info); model != "" {
+		out.Backend, out.Model = "local", model
 	}
 	if !info.Last.IsZero() {
 		out.UpdatedMs = info.Last.UnixMilli()
@@ -461,8 +463,8 @@ func (a *phoneAPI) sessions(w http.ResponseWriter, phone string) {
 		topics := a.topicList()
 		body = map[string]any{
 			"v": 1, "boot": a.boot, "cursor": cursor, "usage": a.usage(), "sessions": list, "control": a.control(phone),
-			"models":   map[string]any{"online": modelChoices, "local": a.d.localModelList(), "direct-local": a.d.directLocalModelList()},
-			"modes":    map[string]any{"online": modeChoices, "local": localModes, "direct-local": directLocalModes},
+			"models":   map[string]any{"online": modelChoices, "codex": []string{"default"}, "direct-local": a.d.directLocalModelList()},
+			"modes":    map[string]any{"online": modeChoices, "codex": []string{"default"}, "direct-local": directLocalModes},
 			"projects": a.projects(), "actions": a.d.phoneActions(), "settings": a.d.phoneSettings(),
 		}
 		if topics != nil {

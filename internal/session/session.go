@@ -88,9 +88,15 @@ func (o Options) Args() []string {
 
 const LocalPrefix = "ollama:"
 const DirectLocalPrefix = "direct-local:"
+const LegacyLocalUnknownPrefix = "legacy-local:"
 
 func DirectLocalModel(model string) bool {
 	return strings.HasPrefix(model, DirectLocalPrefix)
+}
+
+func LegacyLocalModel(model string) bool {
+	return strings.HasPrefix(model, LegacyLocalUnknownPrefix) ||
+		!DirectLocalModel(model) && LocalModel(model) != ""
 }
 
 func LocalRoute(model string) string {
@@ -250,6 +256,9 @@ type Process struct {
 var ErrExited = errors.New("session: process has exited")
 
 func Start(opts Options, onEvent func(*protocol.Event)) (*Process, error) {
+	if LegacyLocalModel(opts.Model) {
+		return nil, errors.New("legacy local models require a fresh Direct local session")
+	}
 	bin := opts.Binary
 	if bin == "" {
 		bin = "claude"

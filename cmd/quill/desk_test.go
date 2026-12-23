@@ -201,7 +201,7 @@ func newDeskHarness(t *testing.T, withTerminalFixture bool) *harness {
 	a.Settings().SetTheme(deskTheme{})
 	h.w = test.NewWindow(nil)
 	t.Cleanup(h.w.Close)
-	h.d = newDesk(a, h.w, config{ProjectsRoot: projects, SessionsDir: sessions, ClaudeBin: exe})
+	h.d = newDesk(a, h.w, config{ProjectsRoot: projects, SessionsDir: sessions, ClaudeBin: exe, DirectLocalRoot: filepath.Join(root, "direct-local")})
 	stubKmem(h.d)
 	uiMu.Unlock()
 	h.d.planFirst = false

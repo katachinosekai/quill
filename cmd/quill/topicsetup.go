@@ -61,12 +61,12 @@ func (d *desk) topicLocalModels(current string) []topicModelChoice {
 // showNewTopicSetup only collects the choices. The caller owns the pending tab
 // and starts the topic after the user accepts the second dialog.
 func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCodex bool, model, mode string, preset *localModelPreset)) {
-	backend := widget.NewSelect([]string{backendChatGPT, claudeAgent, backendLocal, backendDirectLocal}, nil)
+	backend := widget.NewSelect([]string{backendChatGPT, claudeAgent, backendDirectLocal}, nil)
 	initial := claudeAgent
 	if s.codex {
 		initial = backendChatGPT
 	} else if isLocal(s.model) {
-		initial = backendOf(s.model)
+		initial = backendDirectLocal
 	}
 	codexDraft := &deskSession{codex: true, cwd: s.cwd, codexDefaultModel: s.codexDefaultModel, model: "default"}
 	if s.codex {
@@ -119,8 +119,7 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCod
 			opts = d.composerModeOptions(draft)
 		} else if backend.Selected == backendDirectLocal {
 			opts = directLocalModes
-		} else if backend.Selected == backendLocal {
-			opts = localModes
+
 		}
 		setOptions(mode, opts)
 		current := firstNonEmpty(mode.Selected, s.mode)
@@ -137,7 +136,7 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCod
 			for _, id := range d.modelOptions(codexDraft) {
 				available = append(available, topicModelChoice{label: id, modelID: id})
 			}
-		case backendLocal, backendDirectLocal:
+		case backendDirectLocal:
 			preferred = session.LocalRoute(preferred)
 			available = d.topicLocalModels(session.LocalRoute(s.model))
 			if preset, ok := d.localPreset(preferred); ok {

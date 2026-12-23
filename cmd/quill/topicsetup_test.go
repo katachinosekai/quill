@@ -72,7 +72,7 @@ func TestNewTopicSetupLocalPresetChoices(t *testing.T) {
 				t.Fatalf("unexpected selection: %q, %q, %v", model, mode, preset)
 			}
 		})
-		topicOverlaySelect(t, h, backendLocal).SetSelected(backendLocal)
+		topicOverlaySelect(t, h, backendDirectLocal).SetSelected(backendDirectLocal)
 		models := topicOverlaySelect(t, h, ordinary)
 		if contains(models.Options, matching.modelID()) || contains(models.Options, matching.Model+" (saved preset)") {
 			t.Fatal("ordinary model was duplicated by its preset")
@@ -96,7 +96,7 @@ func TestNewTopicSetupLocalPresetChoices(t *testing.T) {
 			t.Fatal("a preset-only model offered to start with defaults")
 		}
 		tapTopicSetup(t, h, other.Name)
-		if started != other.modelID() || len(h.w.Canvas().Overlays().List()) != 0 {
+		if started != directLocalRoute(other.modelID()) || len(h.w.Canvas().Overlays().List()) != 0 {
 			t.Fatal("selecting a saved preset did not close setup and start the topic")
 		}
 	})
@@ -110,11 +110,11 @@ func TestNewTopicSetupCreatesPresetForUnlistedModel(t *testing.T) {
 		var started *localModelPreset
 		h.d.showNewTopicSetup(&deskSession{model: "default", mode: "default"}, "Example topic", func(useCodex bool, model, mode string, preset *localModelPreset) {
 			started = preset
-			if useCodex || preset == nil || model != preset.modelID() || mode != "default" {
+			if useCodex || preset == nil || model != directLocalRoute(preset.modelID()) || mode != "default" {
 				t.Fatalf("unexpected selection: %q, %q, %v", model, mode, preset)
 			}
 		})
-		topicOverlaySelect(t, h, backendLocal).SetSelected(backendLocal)
+		topicOverlaySelect(t, h, backendDirectLocal).SetSelected(backendDirectLocal)
 		topicOverlaySelect(t, h, otherTopicModel).SetSelected(otherTopicModel)
 		if next := overlayButton(h, "Next"); next == nil || !next.Disabled() {
 			t.Fatal("unlisted model ID must be filled before proceeding")

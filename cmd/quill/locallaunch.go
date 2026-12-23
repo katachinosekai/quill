@@ -110,7 +110,7 @@ func (d *desk) bindPresetLease(s *deskSession, p *session.Process) {
 // is resumed or receives another user turn after its server was unloaded.
 func (d *desk) prepareExistingPreset(s *deskSession, ready func()) bool {
 	p, ok := d.localPreset(s.model)
-	if !ok || s.codex || s.remote != nil || s.presetReady() {
+	if !ok || !session.DirectLocalModel(s.model) || s.codex || s.remote != nil || s.presetReady() {
 		return false
 	}
 	if s.presetStarting {

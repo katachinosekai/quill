@@ -36,6 +36,10 @@ type agentHandoff struct {
 }
 
 func (d *desk) selectTabAgent(s *deskSession, codex bool) {
+	if !codex && isLocal(d.app.Preferences().StringWithFallback("newModel", "default")) {
+		d.selectTabAgentWithModel(s, false, "default")
+		return
+	}
 	d.selectTabAgentWithModel(s, codex, "")
 }
 

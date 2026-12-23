@@ -115,6 +115,9 @@ func (d *desk) claudeCompact(ctx context.Context, model, text string) (string, e
 	if session.DirectLocalModel(model) {
 		return "", fmt.Errorf("Direct local context is managed by the local runtime")
 	}
+	if legacyLocalModel(model) {
+		return "", errors.New(legacyLocalResumeNotice)
+	}
 	args := []string{"-p", "--tools", "", "--max-turns", "1", "--no-session-persistence", "--output-format", "text", "--system-prompt", compactSystemMsg}
 	if m := session.LocalModel(model); m != "" {
 		args = append(args, "--model", m)
@@ -211,6 +214,10 @@ func (d *desk) topicTitleOf(id string) string {
 }
 
 func (d *desk) clearSession(s *deskSession) {
+	if !s.codex && legacyLocalModel(s.model) {
+		d.notify(s, legacyLocalResumeNotice)
+		return
+	}
 	if s.codex {
 		if !d.beginAttachedCodexHandoff(s, &agentHandoff{clear: true}) {
 			d.newCodexSessionIn(s.cwd)
@@ -231,6 +238,10 @@ func (d *desk) clearSession(s *deskSession) {
 
 func (d *desk) clearNow(s *deskSession) {
 	s.clearAfterTurn = false
+	if legacyLocalModel(s.model) {
+		d.notify(s, legacyLocalResumeNotice)
+		return
+	}
 	title, _, _ := d.rowText(s.id)
 	if s.running() {
 		p := s.proc
@@ -265,6 +276,10 @@ func (d *desk) shownSuggestion(s *deskSession) string {
 func (d *desk) relaunchSession(id string) {
 	old := d.session(id)
 	if old == nil {
+		return
+	}
+	if legacyLocalModel(old.model) {
+		d.notify(old, legacyLocalResumeNotice)
 		return
 	}
 	if session.DirectLocalModel(old.model) {

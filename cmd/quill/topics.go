@@ -595,6 +595,12 @@ func (d *desk) startTopicSession(s *deskSession, t topicInfo, isNew bool, settin
 	if !d.pendingTopicTab(s) || s.cancelTopicLaunch != nil || !d.canPickTopic(s, t) {
 		return
 	}
+	if !settings.Codex {
+		settings.Model = newSessionLocalRoute(settings.Model)
+		if session.DirectLocalModel(settings.Model) && !contains(directLocalModes, settings.Mode) {
+			settings.Mode = "default"
+		}
+	}
 	if !settings.Preset {
 		d.launchTopicSession(s, t, isNew, settings, nil)
 		return
@@ -692,6 +698,21 @@ func (d *desk) openTopic(slug string) *deskSession {
 // live outside Quill Desktop (K6) is refused (nil), otherwise a fresh
 // coordinator starts in cwd (isNew: the topic has no facts yet).
 func (d *desk) openTopicInfo(t topicInfo, isNew bool, cwd string) *deskSession {
+	return d.openTopicInfoWithSettings(t, isNew, cwd, nil)
+}
+
+func (d *desk) newTopicDefault() topicSessionSettings {
+	prefs := d.app.Preferences()
+	if prefs.Bool(prefNewCodex) {
+		return topicSessionSettings{Model: "default", Mode: "default", Codex: true}
+	}
+	model := newSessionLocalRoute(prefs.StringWithFallback("newModel", "default"))
+	mode := prefs.StringWithFallback(prefNewMode, "default")
+	_, preset := d.localPreset(model)
+	return topicSessionSettings{Model: model, Mode: mode, Preset: preset}
+}
+
+func (d *desk) openTopicInfoWithSettings(t topicInfo, isNew bool, cwd string, selected *topicSessionSettings) *deskSession {
 	if isCodexAssistant(t.Slug) {
 		return d.resumeHandoffNamed(t.Slug)
 	}
@@ -719,6 +740,11 @@ func (d *desk) openTopicInfo(t topicInfo, isNew bool, cwd string) *deskSession {
 		return d.openCodexTopic(t, dir)
 	}
 	ns := d.createSession(cwd, "default", "default")
+	if isNew && selected != nil {
+		d.showTopicPicker(ns)
+		d.startTopicSession(ns, t, true, *selected, nil)
+		return ns
+	}
 	if configured {
 		d.showTopicPicker(ns)
 	} else {

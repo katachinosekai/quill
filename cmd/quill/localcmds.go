@@ -160,8 +160,11 @@ func (d *desk) runLocalCommandFor(s *deskSession, text string) bool {
 			dialog.ShowInformation("Model", "Use /model with one of: "+strings.Join(modelChoices, ", "), d.win)
 			return true
 		}
+		previous := s.model
 		d.setModel(s, arg)
-		note("Model set to " + arg + ".")
+		if s.model != previous {
+			note("Model set to " + s.model + ".")
+		}
 	case "rename":
 		if s == nil {
 			return false

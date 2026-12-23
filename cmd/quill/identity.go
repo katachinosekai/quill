@@ -198,7 +198,7 @@ func (d *desk) markEnded(id string) {
 func (d *desk) offerResume(id string) bool {
 	name := d.org.Kmem[id]
 	s := d.sessions[id]
-	if !d.org.Ended[id] || name == "" || !d.kmemAvailable() || s == nil || s.codex || s.running() {
+	if !d.org.Ended[id] || name == "" || !d.kmemAvailable() || s == nil || s.codex || s.running() || legacyLocalModel(s.model) {
 		return false
 	}
 	title, _, _ := d.rowText(id)
@@ -224,6 +224,10 @@ func (d *desk) resumeFromHandoff(id string) *deskSession {
 	name := d.org.Kmem[id]
 	if old == nil || name == "" {
 		return nil
+	}
+	if legacyLocalModel(old.model) {
+		d.notify(old, legacyLocalResumeNotice)
+		return old
 	}
 	if owner := d.liveKmemOwner(name, old); owner != nil {
 		d.refuseSecondSession(name, "resume from handoff", owner)

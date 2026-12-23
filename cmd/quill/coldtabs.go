@@ -41,7 +41,7 @@ func (d *desk) prepareColdTabs() coldTabReadiness {
 	var hasTopics, unknown bool
 	d.doWait(func() {
 		for _, id := range d.tabs {
-			if !slices.Contains(d.startupTabs, id) || d.org.Ended[id] || d.hiddenID(id, "") || d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint {
+			if !slices.Contains(d.startupTabs, id) || d.org.Ended[id] || d.hiddenID(id, "") || d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint || d.legacyTranscriptRoute(id, d.infos[id]) != "" {
 				continue
 			}
 			if slug := d.tabTopicCandidate(id); slug != "" {
@@ -124,7 +124,7 @@ func (d *desk) restoreColdTabs(ready coldTabReadiness) {
 			keep = append(keep, id)
 			continue
 		}
-		if d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint && seen[slug] == "" {
+		if (d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint || d.legacyTranscriptRoute(id, d.infos[id]) != "" || s != nil && legacyLocalModel(s.model)) && seen[slug] == "" {
 			seen[slug] = id
 			keep = append(keep, id)
 			continue

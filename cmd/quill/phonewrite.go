@@ -184,6 +184,9 @@ func (a *phoneAPI) send(s *deskSession, text string) (map[string]any, *apiErr) {
 	if d.runLocalCommandFor(s, text) {
 		return map[string]any{"queued": false}, nil
 	}
+	if legacyLocalNeedsMigration(s) {
+		return nil, &apiErr{http.StatusConflict, "blocked", legacyLocalResumeNotice}
+	}
 	if s.takeover || s.loading || s.terminal != nil && !s.running() {
 		return nil, &apiErr{http.StatusConflict, "blocked", "the session is loading, being taken over or open in a terminal"}
 	}
@@ -411,36 +414,49 @@ func (a *phoneAPI) newSession(in writeBody) (map[string]any, *apiErr) {
 	if !ok {
 		return nil, badReq("folder must be one of /phone/folders")
 	}
-	models, modes := modelChoices, modeChoices
-	switch in.Backend {
-	case "", "online":
-	case "local":
-		models, modes = d.localModelList(), localModes
-	case "direct-local":
-		models, modes = d.directLocalModelList(), directLocalModes
-	default:
-		return nil, badReq("backend must be online, local, or direct-local")
-	}
-	model, mode := in.Model, firstNonEmpty(in.Mode, "default")
-	if model == "" {
-		model = models[0]
-	}
-	if !slices.Contains(models, model) {
-		return nil, badReq("unknown model " + model)
-	}
-	if !slices.Contains(modes, mode) {
-		return nil, badReq("unknown mode " + mode)
+	settings, fail := d.phoneNewSessionOptions(in)
+	if fail != nil {
+		return nil, fail
 	}
 	if in.Start != nil {
 		if fail := a.checkStart(in.Start); fail != nil {
 			return nil, fail
 		}
 	}
-	ns := d.addSession(in.Folder, model, mode, false)
+	ns := d.addSessionWithBackend(in.Folder, settings.Model, settings.Mode, false, settings.Codex)
 	d.addTab(ns.id)
 	if in.Start != nil {
 		a.applyStart(ns, in.Start)
 	}
 	_, group := a.sessionIDs()
 	return map[string]any{"session": a.session(ns.id, firstNonEmpty(group[ns.id], "Open"))}, nil
+}
+
+func (d *desk) phoneNewSessionOptions(in writeBody) (topicSessionSettings, *apiErr) {
+	models, modes := modelChoices, modeChoices
+	model, mode := in.Model, firstNonEmpty(in.Mode, "default")
+	switch in.Backend {
+	case "", "online":
+	case "codex":
+		models, modes = []string{"default"}, []string{"default"}
+	case "local", "direct-local":
+		models, modes = d.directLocalModelList(), directLocalModes
+		model = newSessionLocalRoute(model)
+		if in.Backend == "local" && mode == "acceptEdits" {
+			mode = "default"
+		}
+	default:
+		return topicSessionSettings{}, badReq("backend must be online, codex, or direct-local")
+	}
+	if model == "" {
+		model = models[0]
+	}
+	if !slices.Contains(models, model) {
+		return topicSessionSettings{}, badReq("unknown model " + model)
+	}
+	if !slices.Contains(modes, mode) {
+		return topicSessionSettings{}, badReq("unknown mode " + mode)
+	}
+	_, preset := d.localPreset(model)
+	return topicSessionSettings{Model: model, Mode: mode, Codex: in.Backend == "codex", Preset: preset}, nil
 }

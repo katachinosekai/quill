@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -95,8 +94,8 @@ func TestSettingsCoverWelcome(t *testing.T) {
 		if sel == nil || len(sel.Options) < 2 {
 			t.Fatal("New sessions: online and local models")
 		}
-		sel.SetSelected("Local: " + strings.TrimPrefix(h.d.localModelList()[0], "ollama:"))
-		if !isLocal(p.String("newModel")) {
+		sel.SetSelected(backendDirectLocal + ": " + h.d.localModelList()[0])
+		if p.String("newModel") != directLocalRoute(h.d.localModelList()[0]) {
 			t.Fatalf("picking a local model sets newModel: %q", p.String("newModel"))
 		}
 		prior := p.String("newModel")
@@ -131,7 +130,7 @@ func TestNewSessionsSettingLive(t *testing.T) {
 		}
 		p.SetString("newModel", "ollama:qwen3:8b")
 		h.d.showSettings()
-		if sel.Selected != "Local: qwen3:8b" {
+		if sel.Selected != "Direct local: ollama:qwen3:8b" {
 			t.Fatalf("Settings shows the live newModel on open: %q", sel.Selected)
 		}
 		h.d.closeSettings()

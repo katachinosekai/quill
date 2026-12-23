@@ -189,14 +189,24 @@ func buildSettingsRegistry() []settingDef {
 		center("centerStatus", "Status", 2, func(d *desk) bool { return d.app.Preferences().Bool("centerStatus") }, (*desk).setStatusCenter),
 		center("centerTabs", "Tabs", 3, func(d *desk) bool { return d.app.Preferences().Bool("centerTabs") }, (*desk).setTabCenter),
 		{id: "newModel", label: "New sessions use", section: gen + " → New sessions", kind: settingEnum, ctl: "-",
-			values: func(d *desk) []string { return append([]string{"default"}, d.localModelList()...) },
+			values: func(d *desk) []string { return append([]string{"default", "codex"}, d.directLocalModelList()...) },
 			get: func(d *desk) string {
-				if m := d.app.Preferences().StringWithFallback("newModel", "default"); isLocal(m) {
-					return m
+				prefs := d.app.Preferences()
+				if prefs.Bool(prefNewCodex) {
+					return "codex"
+				}
+				if m := prefs.StringWithFallback("newModel", "default"); isLocal(m) {
+					return newSessionLocalRoute(m)
 				}
 				return "default"
 			},
-			set:  func(d *desk, v string) { d.app.Preferences().SetString("newModel", v) },
+			set: func(d *desk, v string) {
+				prefs := d.app.Preferences()
+				prefs.SetBool(prefNewCodex, v == "codex")
+				if v != "codex" {
+					prefs.SetString("newModel", v)
+				}
+			},
 			sync: func(d *desk, _ string) { d.syncNewSessionSetting() }},
 		{id: "showMsgTimes", label: "Show message times", section: gen + " → Message times", kind: settingBool,
 			get: func(d *desk) string { return boolStr(d.showTimes()) },

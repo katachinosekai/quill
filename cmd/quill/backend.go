@@ -27,7 +27,7 @@ import (
 const (
 	backendChatGPT = "ChatGPT"
 	backendOnline  = "Online"
-	backendLocal   = "Local"
+	backendLocal   = "Legacy local"
 )
 
 var (
@@ -37,7 +37,7 @@ var (
 )
 
 func isLocal(model string) bool {
-	return session.DirectLocalModel(model) || session.LocalModel(model) != ""
+	return session.DirectLocalModel(model) || legacyLocalModel(model)
 }
 
 func backendOf(model string) string {
@@ -201,10 +201,6 @@ func (d *desk) warnInsecureOllama(s *deskSession) {
 	d.notify(s, "This local session talks to "+host+" over plain http: code, file contents and tool output cross the network unencrypted. Use https or a local Ollama if that network isn't trusted.")
 }
 
-func (d *desk) rcForLocal() bool {
-	return d.app.Preferences().BoolWithFallback("rcLocal", true)
-}
-
 func (d *desk) localModelList() []string {
 	if len(d.localModels) > 0 {
 		return d.localModels
@@ -231,7 +227,7 @@ func (d *desk) modelOptions(s *deskSession) []string {
 	if session.DirectLocalModel(s.model) {
 		opts = d.directLocalModelList()
 	} else if isLocal(s.model) {
-		opts = d.localModelList()
+		opts = []string{s.model}
 	}
 	if !contains(opts, s.model) {
 		opts = append(append([]string{}, opts...), s.model)
@@ -272,21 +268,23 @@ func (d *desk) setBackend(s *deskSession, backend string) {
 	}
 	prefs := d.app.Preferences()
 	var model string
-	if backend == backendLocal {
+	if backend == backendDirectLocal {
 		if backendOf(s.model) == backendOnline {
 			s.lastClaude = s.model
 			prefs.SetString("lastClaudeModel", s.model)
 		}
-		model = d.defaultLocal()
-		if d.autoRC && d.rcForLocal() {
-			d.notify(s, "Remote Control is on, so this local session is still relayed through claude.ai. Turn off \"Remote Control for local sessions\" in the sidebar settings to keep it on this machine.")
-		}
+		model = directLocalRoute(d.defaultLocal())
 		d.refreshLocalModels()
-	} else {
+	} else if backend == backendOnline {
 		model = s.lastClaude
 		if model == "" {
 			model = prefs.StringWithFallback("lastClaudeModel", "default")
 		}
+		if isLocal(model) {
+			model = "default"
+		}
+	} else {
+		return
 	}
 	d.setModel(s, model)
 }
@@ -509,54 +507,61 @@ func relayoutTree(o fyne.CanvasObject) {
 	canvas.Refresh(c)
 }
 
-// backendItems is the menu of the Online/Local button under the message box:
-// where the model runs (Online = Claude, Local = Ollama) and Remote, which
-// turns Claude Code's Remote Control on or off for the session (control it
-// from claude.ai or the Claude app; it works with either backend).
+// backendItems lists the providers available to this tab.
 func (d *desk) backendItems(s *deskSession, after func()) []*fyne.MenuItem {
+	if legacyLocalModel(s.model) && !s.codex {
+		current := fyne.NewMenuItem(backendLocal, nil)
+		current.Checked, current.Disabled = true, true
+		migrate := fyne.NewMenuItem("Migrate to Direct local…", func() {
+			d.showLegacyLocalMigration(s)
+		})
+		_, unavailable := d.legacyLocalMigrationTarget(s)
+		migrate.Disabled = unavailable != nil
+		items := []*fyne.MenuItem{current, migrate}
+		if s.rcOn {
+			items = append(items, fyne.NewMenuItem("Turn off Claude Remote Control", func() {
+				d.setRemoteControl(s, false)
+				after()
+			}))
+		}
+		return items
+	}
 	if s.codex {
 		current := fyne.NewMenuItem(backendChatGPT, nil)
-		current.Checked = true
-		current.Disabled = true
+		current.Checked, current.Disabled = true, true
 		claude := fyne.NewMenuItem(claudeAgent, func() { d.selectTabAgent(s, false) })
-		local := fyne.NewMenuItem("Local (Ollama on this PC)", func() {
-			d.refreshLocalModels()
-			d.selectTabAgentWithModel(s, false, d.defaultLocal())
-		})
-		return []*fyne.MenuItem{current, claude, local, d.directLocalBackendItem(s, after)}
+		return []*fyne.MenuItem{current, claude, d.directLocalBackendItem(s, after)}
 	}
+	claude := fyne.NewMenuItem(backendOnline+" (Claude models)", func() {
+		d.setBackend(s, backendOnline)
+		after()
+	})
+	claude.Checked = backendOf(s.model) == backendOnline
 	newCodex := fyne.NewMenuItem(backendChatGPT, func() { d.selectTabAgent(s, true) })
-	pick := func(backend string) *fyne.MenuItem {
-		label := backend + " (Claude models)"
-		if backend == backendLocal {
-			label = backend + " (Ollama on this PC)"
-		}
-		it := fyne.NewMenuItem(label, func() {
-			d.setBackend(s, backend)
-			after()
-		})
-		it.Checked = backendOf(s.model) == backend
-		return it
-	}
 	remote := fyne.NewMenuItem(backendRemote+" (Remote Control through claude.ai)", func() {
 		d.setRemoteControl(s, !s.rcOn)
 		after()
 	})
 	remote.Checked = s.rcOn
-	items := []*fyne.MenuItem{pick(backendOnline), newCodex, pick(backendLocal), d.directLocalBackendItem(s, after)}
 	if session.DirectLocalModel(s.model) {
 		remote = fyne.NewMenuItem("Remote control with paired devices…", func() {
 			d.showSettingsAt("Sessions")
 		})
 	}
-	return append(items, fyne.NewMenuItemSeparator(), remote)
+	return []*fyne.MenuItem{claude, newCodex, d.directLocalBackendItem(s, after), fyne.NewMenuItemSeparator(), remote}
 }
 
 func (d *desk) directLocalModelList() []string {
 	local := d.localModelList()
 	direct := make([]string, 0, len(local))
 	for _, model := range local {
-		direct = append(direct, directLocalRoute(model))
+		direct = append(direct, newSessionLocalRoute(model))
+	}
+	for _, preset := range d.localModelPresets() {
+		model := directLocalRoute(preset.modelID())
+		if !contains(direct, model) {
+			direct = append(direct, model)
+		}
 	}
 	return direct
 }
@@ -568,7 +573,7 @@ func (d *desk) directLocalBackendItem(s *deskSession, after func()) *fyne.MenuIt
 		if s.codex {
 			d.selectTabAgentWithModel(s, false, model)
 		} else {
-			d.setModel(s, model)
+			d.setBackend(s, backendDirectLocal)
 		}
 		after()
 	})

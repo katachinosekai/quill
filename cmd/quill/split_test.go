@@ -27,6 +27,7 @@ import (
 
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/protocol"
+	"github.com/katachinosekai/quill/internal/session"
 	"github.com/katachinosekai/quill/internal/transcript"
 )
 
@@ -864,20 +865,17 @@ func TestOnlineLocalSwitch(t *testing.T) {
 		if !reflect.DeepEqual(checked(), []string{"Online"}) {
 			t.Fatalf("the menu ticks Online: %v", checked())
 		}
-		pick(backendLocal)
-		if h.d.backendBtn.Text != backendLocal || h.d.backendBtn.Importance != widget.WarningImportance {
+		pick(backendDirectLocal)
+		if h.d.backendBtn.Text != backendDirectLocal || h.d.backendBtn.Importance != widget.WarningImportance {
 			t.Fatal("the button flips to Local and stands out")
 		}
-		if !reflect.DeepEqual(checked(), []string{"Local"}) {
+		if !reflect.DeepEqual(checked(), []string{"Direct"}) {
 			t.Fatalf("the menu ticks Local: %v", checked())
 		}
-		if s.model != localFallback[0] || s.mode != "default" {
+		if s.model != directLocalRoute(localFallback[0]) || s.mode != "default" {
 			t.Fatalf("Local picks the first local model and leaves auto mode: %q %q", s.model, s.mode)
 		}
-		if last := s.conv.Items[len(s.conv.Items)-1]; !strings.Contains(last.Text, "auto to default") {
-			t.Fatalf("the mode change is explained: %q", last.Text)
-		}
-		if !reflect.DeepEqual(h.d.modelSel.Options, localFallback) || contains(h.d.modeSel.Options, "auto") {
+		if !reflect.DeepEqual(h.d.modelSel.Options, h.d.directLocalModelList()) || contains(h.d.modeSel.Options, "auto") {
 			t.Fatalf("Local shows only local models (fallback list) and no auto mode: %v %v", h.d.modelSel.Options, h.d.modeSel.Options)
 		}
 		if _, meta, _ := h.d.rowText(s.id); !strings.Contains(meta, "local qwen3:8b") || !strings.Contains(h.d.subtitle.Text, "Local: qwen3:8b") {
@@ -923,19 +921,17 @@ func TestOnlineLocalSwitch(t *testing.T) {
 	h.eventually("turn over", func() bool { return r.running() && !r.conv.Busy })
 	h.ui(func() {
 		r.rcOn, r.rcURL, r.rcName = true, "https://claude.ai/x", "rc"
+		process := r.proc
 		h.d.setModel(r, "ollama:qwen3.8:27b-80k")
-		if r.rcOn || r.rcURL != "" || r.rcName != "" || r.proc != nil {
-			t.Fatal("switching Claude <-> local drops the process and its Remote Control state")
+		if !r.rcOn || r.rcURL == "" || r.rcName == "" || r.proc != process || r.model != "opus" {
+			t.Fatal("switching an existing Claude transcript would alter its route, process or Remote Control")
 		}
-		h.d.app.Preferences().SetBool("rcLocal", false)
+		local := h.d.createSession(h.proj, "ollama:qwen3.8:27b-80k", "default")
 		h.d.autoRC = true
-		h.d.autoRemote(r)
-		if r.rcOn {
-			t.Fatal("with the setting off, local sessions never start Remote Control")
-		}
-		h.d.setRemoteControl(r, true)
-		if r.rcOn || r.proc != nil {
-			t.Fatal("with the setting off, the manual Remote Control toggle is refused for local sessions")
+		h.d.autoRemote(local)
+		h.d.setRemoteControl(local, true)
+		if local.rcOn || local.proc != nil {
+			t.Fatal("Direct local does not use Claude Remote Control")
 		}
 	})
 }
@@ -994,20 +990,28 @@ func TestApprovalCardsFollowCentering(t *testing.T) {
 	})
 }
 
-func TestLocalSessionNeedsOllama(t *testing.T) {
+func TestDirectLocalIncompatibleEndpoint(t *testing.T) {
 	h := newHarness(t)
+	defer session.SetLocalServers(nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			t.Errorf("unexpected provider route %q", r.URL.Path)
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
 	var s *deskSession
 	h.ui(func() {
-		h.d.pingLocal = func(string) bool { return false }
-		s = h.d.createSession(h.proj, "ollama:qwen3.8:27b-80k", "default")
-		h.d.sendTo(s, "hi")
-		if s.running() || !strings.Contains(s.failed, "Ollama isn't running") {
-			t.Fatalf("a local session with Ollama down fails fast with a clear message: %q", s.failed)
-		}
-		h.d.pingLocal = func(string) bool { return true }
+		session.SetLocalServers([]session.LocalServer{{Name: "fixture", URL: srv.URL}})
+		s = h.d.createSession(h.proj, "local:fixture/test-model", "default")
 		h.d.sendTo(s, "hi")
 	})
-	h.eventually("local session starts once Ollama is up", func() bool { return s.running() })
+	h.eventually("incompatible endpoint explains the required API", func() bool {
+		return strings.Contains(sentText(s), "supports Anthropic Messages") && session.DirectLocalModel(s.model)
+	})
+	if _, err := os.Stat(h.argsOut); !os.IsNotExist(err) {
+		t.Fatal("an incompatible Direct local endpoint started Claude Code")
+	}
 	if ollamaReachable("http://127.0.0.1:1") || ollamaReachable("not a url") {
 		t.Fatal("reachability check")
 	}

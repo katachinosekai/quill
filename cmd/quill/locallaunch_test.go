@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,16 +26,17 @@ func TestSavedPresetTopicLaunchAndResume(t *testing.T) {
 
 	preset := localModelPreset{Name: "qwen", URL: server.URL, Model: "qwen-test", Key: "test-key", Window: 81920}
 	topic := topicInfo{Slug: "preset-topic", Title: "Preset topic"}
-	want := topicSessionSettings{Model: preset.modelID(), Mode: "acceptEdits", Cwd: h.proj, Preset: true}
+	saved := topicSessionSettings{Model: preset.modelID(), Mode: "acceptEdits", Cwd: h.proj, Preset: true}
+	want := topicSessionSettings{Model: directLocalRoute(preset.modelID()), Mode: "default", Cwd: h.proj, Preset: true}
 	h.ui(func() {
 		s := h.d.createSession(h.proj, "default", "default")
 		s.pickPending = true
 		h.d.storeLocalModelPresets([]localModelPreset{preset})
-		h.d.startTopicSession(s, topic, true, want, &preset)
+		h.d.startTopicSession(s, topic, true, saved, &preset)
 	})
 	h.eventually("the preset session is started", func() bool {
 		s := h.d.current
-		return s != nil && s.running() && strings.Contains(sentText(s), "coordinator; kmem name")
+		return s != nil && s.running()
 	})
 	var id string
 	h.ui(func() {
@@ -49,8 +49,8 @@ func TestSavedPresetTopicLaunchAndResume(t *testing.T) {
 		if strings.Contains(h.d.app.Preferences().String("sidebarOrg"), preset.Key) {
 			t.Fatal("topic metadata includes the local server key")
 		}
-		if !s.presetReady() || !slices.Contains(h.d.localEnv(s.model), "CLAUDE_CODE_MAX_CONTEXT_TOKENS=81920") {
-			t.Fatal("expected a ready preset lease and its configured context")
+		if !s.presetReady() {
+			t.Fatal("expected a ready preset lease")
 		}
 		h.d.endSession(id)
 	})
@@ -230,7 +230,7 @@ func TestLocalTopicMissingPresetCanBeReplaced(t *testing.T) {
 		tapDialogButton(t, h, "Next")
 		tapDialogButton(t, h, replacement.Name)
 	})
-	settings.Model = replacement.modelID()
+	settings.Model, settings.Mode = directLocalRoute(replacement.modelID()), "default"
 	h.eventually("replacement preset is ready and saved", func() bool {
 		return !s.pickPending && s.running() && s.presetReady() && h.d.org.TopicSessions[topic.Slug] == settings
 	})

@@ -20,7 +20,7 @@ func TestWelcomeChoices(t *testing.T) {
 	h.ui(func() {
 		p := h.d.app.Preferences()
 		done := h.d.applyWelcome(welcomeChoices{Local: true, LocalModel: "ollama:qwen3:8b", Lang: "de", Rules: true})
-		if p.String("newModel") != "ollama:qwen3:8b" || p.String("sttLang") != "de" || p.Bool(prefSTTOff) || !p.Bool(prefWelcomeSeen) {
+		if p.String("newModel") != "direct-local:ollama:qwen3:8b" || p.String("sttLang") != "de" || p.Bool(prefSTTOff) || !p.Bool(prefWelcomeSeen) {
 			t.Fatalf("local, German, rules: newModel %q sttLang %q off %v seen %v", p.String("newModel"), p.String("sttLang"), p.Bool(prefSTTOff), p.Bool(prefWelcomeSeen))
 		}
 		if b, err := os.ReadFile(rules); err != nil || string(b) != defaultKmemRules || !strings.Contains(strings.Join(done, " "), "Installed Quill's default kmem rules") {

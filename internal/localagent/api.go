@@ -85,6 +85,9 @@ func (p provider) request(ctx context.Context, model, system string, messages []
 		return protocol.Message{}, errors.New("could not connect to the Local Messages endpoint")
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusMethodNotAllowed || res.StatusCode == http.StatusNotImplemented {
+		return protocol.Message{}, fmt.Errorf("the Direct local model or Messages endpoint is unavailable (HTTP %d). Select a server that supports Anthropic Messages in Settings → Setup → Local models", res.StatusCode)
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return protocol.Message{}, fmt.Errorf("Local Messages request failed (HTTP %d)", res.StatusCode)
 	}

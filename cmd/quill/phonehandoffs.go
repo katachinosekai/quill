@@ -456,10 +456,19 @@ func (a *phoneAPI) openTopicWrite(in writeBody) (map[string]any, *apiErr) {
 		cwd = in.Folder
 	}
 	owner := d.topicOwner(t.Slug, &deskSession{})
+	var settings *topicSessionSettings
 	if isNew && owner == nil {
-		rememberNewTopic(t)
+		selected, fail := d.phoneNewSessionOptions(in)
+		if fail != nil {
+			return nil, fail
+		}
+		if in.Backend == "" && in.Model == "" && in.Mode == "" {
+			selected = d.newTopicDefault()
+		}
+		selected.Cwd = cwd
+		settings = &selected
 	}
-	s := d.openTopicInfo(t, isNew, cwd)
+	s := d.openTopicInfoWithSettings(t, isNew, cwd, settings)
 	if t.Slug == quillOpName && (s == nil || isHiddenSession(s)) && d.phoneQuillOperatorOn() {
 		// The operator never opens a tab: switched to its box; nil while it starts.
 		return map[string]any{"switched": true, "operator": true, "starting": s == nil || !s.running(),

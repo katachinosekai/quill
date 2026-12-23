@@ -72,6 +72,9 @@ func main() {
 	if flag.Arg(0) == "restart" {
 		os.Exit(sessionRestartCLI(sock, flag.Args()[1:], os.Stdout, os.Stderr))
 	}
+	if flag.Arg(0) == localMigrationCommand {
+		os.Exit(localMigrationCLI(sock, flag.Args()[1:], os.Stdout, os.Stderr))
+	}
 	if flag.Arg(0) == "settings" {
 		os.Exit(settingsCLI(sock, flag.Args()[1:], os.Getenv, os.Stdout, os.Stderr))
 	}

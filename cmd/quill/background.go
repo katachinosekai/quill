@@ -167,6 +167,10 @@ func (d *desk) listenInstance(path string) {
 					_, _ = c.Write([]byte("ok\n" + replyJSON(rep) + "\n"))
 					return
 				}
+				if req, ok := strings.CutPrefix(cmdLine, localMigrationCommand+" "); ok {
+					_, _ = c.Write([]byte("ok\n" + replyJSON(d.localMigrationSocket(req, c)) + "\n"))
+					return
+				}
 				if req, ok := strings.CutPrefix(cmdLine, "session-restart "); ok {
 					var r sessionRestartRequest
 					reply := sessionRestartReply{Error: "invalid session restart request"}

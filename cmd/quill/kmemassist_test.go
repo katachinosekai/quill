@@ -549,7 +549,7 @@ func TestKmemAssistPanelsOnly(t *testing.T) {
 		h.d.kmemAssistOpen(w)
 		h.d.startAgent(h.d.assist())
 	})
-	h.eventually("a local model without tools", func() bool { return strings.Contains(rec.reason, "can't use tools") })
+	h.eventually("a legacy model is retired", func() bool { return strings.Contains(rec.reason, "Local models use attended Direct local tabs") })
 	h.ui(func() {
 		h.d.kmemAssistClose(w)
 		h.d.kmemOff = true

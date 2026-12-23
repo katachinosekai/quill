@@ -15,8 +15,6 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/katachinosekai/quill/internal/chat"
-
-	"github.com/katachinosekai/quill/internal/session"
 )
 
 type handoffPolicy struct {
@@ -117,7 +115,7 @@ func (d *desk) safePoint(s *deskSession) bool {
 }
 
 func (d *desk) checkAutoHandoff(s *deskSession) {
-	if !d.kmemAvailable() || d.usagePaused || session.DirectLocalModel(s.model) {
+	if !d.kmemAvailable() || d.usagePaused || isLocal(s.model) {
 		return
 	}
 	p := d.handoffPolicy()

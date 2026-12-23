@@ -104,7 +104,7 @@ func (d *desk) directLocalProcessOptions(s *deskSession) (session.Options, error
 	}
 	endpoint, model, key := session.LocalBaseURL(s.model), session.LocalModel(s.model), session.LocalAPIKey(s.model)
 	if err := localserver.Validate(localserver.Config{URL: endpoint, Model: model, APIKey: key}); err != nil {
-		return session.Options{}, fmt.Errorf("check the Direct local model under Settings → Setup → Local models: %w", err)
+		return session.Options{}, fmt.Errorf("configure an Anthropic Messages endpoint for Direct local under Settings → Setup → Local models: %w", err)
 	}
 	if !filepath.IsAbs(s.cwd) {
 		return session.Options{}, errors.New("choose an absolute working folder for the Direct local session")
