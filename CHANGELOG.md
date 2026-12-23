@@ -1,3 +1,11 @@
+# Quill 0.1.35
+
+- Choose **Direct local** for compatible local Messages endpoints. Quill handles session context, Plan mode, scoped file tools, per-call approvals, and explicitly configured MCP tools.
+- Paired devices can control Direct local sessions through the global and per-device grants. Switch a device to read-only while keeping it paired.
+- Use Session inspector to set a tab-specific skill, block named tools, or run a one-shot text helper on the tab's configured model.
+- After a verified guardrail stop, Quill can prepare a local recovery draft from the last confirmed successful turn and include eligible earlier kmem state. Uncertain cutoffs prompt manual review.
+- Native Bash in Direct local requires a command-bound kmem guard grant. Claude plugin packages, executable hooks, and persistent subagents remain Claude Code features.
+
 # Quill 0.1.34
 
 - Restore the selected Quill and kmem operator conversations when Desktop opens. Route paired approvals and messages to the conversation they came from.
