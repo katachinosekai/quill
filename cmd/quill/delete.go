@@ -136,6 +136,12 @@ func (d *desk) deleteSession(id string) {
 		s.stopping = true
 		proc = s.proc
 	}
+	if v := d.artifactReviews[id]; v != nil {
+		v.window.Close()
+	}
+	if d.reviewArtifactScopes()[id].Bundle != "" {
+		d.saveReviewArtifactScope(id, reviewArtifactScope{})
+	}
 	delete(d.sessions, id)
 	d.app.Preferences().RemoveValue(prefDirectLocalExtension + id)
 	delete(d.infos, id)

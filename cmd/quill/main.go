@@ -35,6 +35,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == directLocalCommand {
 		os.Exit(runDirectLocalAgent(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "artifact-review-sign-in" {
+		if err := reviewArtifactSignIn(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "codex-bridge" {
 		os.Exit(runCodexBridge(os.Args[2:]))
 	}

@@ -49,6 +49,7 @@ type gitReviewView struct {
 	scroll       *container.Scroll
 	comment      *widget.Entry
 	add          *widget.Button
+	online       *widget.Button
 	repo         reviewRepo
 	bases        []reviewBase
 	files        []reviewFile
@@ -93,12 +94,21 @@ func (v *gitReviewView) show() {
 	v.comment.SetPlaceHolder("Review feedback")
 	v.add = widget.NewButton("Add to draft", v.appendFeedback)
 	v.add.Disable()
+	v.online = widget.NewButton("Use patch in artifact review…", func() {
+		if v.selectedPath != "" && !v.closed && v.s.cwd == v.cwd && v.d.gitReviewBlocker(v.s) == "" {
+			v.d.showReviewArtifact(v.s, v.patch.Text)
+		}
+	})
+	v.online.Disable()
+	if !v.d.canReviewArtifact(v.s) {
+		v.online.Hide()
+	}
 	v.comment.OnChanged = func(string) { v.updateFeedback() }
 	v.hunk.OnChanged = func(string) { v.updateFeedback() }
 	v.base.Disable()
 
 	left := container.NewBorder(v.base, nil, nil, nil, v.list)
-	feedback := container.NewBorder(nil, container.NewHBox(v.hunk, v.add), nil, nil, v.comment)
+	feedback := container.NewBorder(nil, container.NewHBox(v.hunk, v.add, v.online), nil, nil, v.comment)
 	right := container.NewBorder(nil, feedback, nil, nil, v.scroll)
 	split := container.NewHSplit(left, right)
 	split.Offset = 0.33
@@ -148,6 +158,7 @@ func (v *gitReviewView) accepts(sequence uint64) bool {
 
 func (v *gitReviewView) resetFile() {
 	v.selectedPath = ""
+	v.online.Disable()
 	v.hunk.SetOptions(nil)
 	v.hunk.ClearSelected()
 	v.hunk.Disable()
@@ -265,6 +276,9 @@ func (v *gitReviewView) selectFile(id widget.ListItemID) {
 				v.patch.SetText(err.Error())
 			} else {
 				v.selectedPath = file.path
+				if patch != "" {
+					v.online.Enable()
+				}
 				v.patch.SetText(patch)
 				v.scroll.ScrollToTop()
 				hunks := reviewHunks(patch)

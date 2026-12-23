@@ -4,6 +4,7 @@
 - Paired devices can control Direct local sessions through the global and per-device grants. Switch a device to read-only while keeping it paired.
 - Use Session inspector to set a tab-specific skill, block named tools, or run a one-shot text helper on the tab's configured model.
 - After a verified guardrail stop, Quill can prepare a local recovery draft from the last confirmed successful turn and include eligible earlier kmem state. Uncertain cutoffs prompt manual review.
+- On Linux, preview an exact artifact bundle and approve one isolated ChatGPT review from the session inspector. This uses a separately signed-in Codex profile and requires Bubblewrap, pasta, and nftables.
 - Native Bash in Direct local requires a command-bound kmem guard grant. Claude plugin packages, executable hooks, and persistent subagents remain Claude Code features.
 
 # Quill 0.1.34

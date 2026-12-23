@@ -71,6 +71,14 @@ Install and sign in to the Codex CLI, then select Codex when opening a session. 
 - Desktop and phone notifications for approvals, questions, plans, finished and failed sessions
 - Optional crash reports: you choose what to redact (optionally with a tool-less Claude agent) and review the exact text before it's sent
 
+## Online artifact review on Linux
+
+Open **Review selected artifacts online** from the session's Permissions inspector, or open a patch in the artifact review from **Review changes**. Select files, patch text, or test evidence, add a question, and preview the exact bundle. Each send requires a new grant for that bundle, ChatGPT account, and Codex executable.
+
+The reviewer runs with an empty read-only workspace. It receives the approved bundle and a copy of the dedicated review sign-in from its private profile. Sign in from the review window using Codex device authentication. Quill shows the reply in that window for you to copy.
+
+This feature requires Bubblewrap, pasta, nftables, and a Codex ELF executable that supports Quill's restricted review options. Other platforms retain local Git review.
+
 ## Quill for Android
 
 [Quill for Android](https://github.com/katachinosekai/quill-android) is the companion app for your phone or tablet. It pairs with Quill Desktop on your PC (over your local network or Tailscale, HTTPS with a pinned certificate and a device password) and shows the same sessions, approvals and plan cards, with notifications when a session waits for you. It updates itself from signed releases, and each Quill Desktop release ships the matching APK. Its [front page](https://github.com/katachinosekai/quill-android) has a tablet screenshot.

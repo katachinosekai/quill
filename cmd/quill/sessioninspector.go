@@ -123,6 +123,12 @@ func (d *desk) showSessionInspector(s *deskSession, section int, verbose bool) {
 			d.offerRecoveryDraft(s)
 		}))
 	}
+	if d.canReviewArtifact(s) {
+		perms.Add(widget.NewButton("Review selected artifacts online…", func() {
+			panel.Hide()
+			d.showReviewArtifact(s, "")
+		}))
+	}
 	mcpActions := container.NewHBox(refreshMCP)
 	provider := container.NewBorder(mcpActions, nil, nil, nil, container.NewVScroll(providerBody))
 	var closed, loaded bool

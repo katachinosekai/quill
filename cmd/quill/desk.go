@@ -241,6 +241,7 @@ type sideRow struct {
 }
 
 type desk struct {
+	artifactReviews   map[string]*reviewArtifactView
 	localLauncher     localserver.Manager
 	localPresetStarts int
 	peerMessages      *peerMessages // mutated on the UI thread
