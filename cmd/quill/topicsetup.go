@@ -61,12 +61,12 @@ func (d *desk) topicLocalModels(current string) []topicModelChoice {
 // showNewTopicSetup only collects the choices. The caller owns the pending tab
 // and starts the topic after the user accepts the second dialog.
 func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCodex bool, model, mode string, preset *localModelPreset)) {
-	backend := widget.NewSelect([]string{backendChatGPT, claudeAgent, backendLocal}, nil)
+	backend := widget.NewSelect([]string{backendChatGPT, claudeAgent, backendLocal, backendDirectLocal}, nil)
 	initial := claudeAgent
 	if s.codex {
 		initial = backendChatGPT
 	} else if isLocal(s.model) {
-		initial = backendLocal
+		initial = backendOf(s.model)
 	}
 	codexDraft := &deskSession{codex: true, cwd: s.cwd, codexDefaultModel: s.codexDefaultModel, model: "default"}
 	if s.codex {
@@ -88,7 +88,11 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCod
 		}
 		picker.Hide()
 		useCodex := backend.Selected == backendChatGPT
+		useDirect := backend.Selected == backendDirectLocal
 		d.showTopicPresetPicker(title, choice, mode.Selected, picker.Show, func(model, mode string, preset *localModelPreset) {
+			if useDirect {
+				model = directLocalRoute(model)
+			}
 			start(useCodex, model, mode, preset)
 		})
 	})
@@ -113,6 +117,8 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCod
 		if backend.Selected == backendChatGPT {
 			draft := &deskSession{codex: true, cwd: s.cwd, model: choices[selected].modelID, codexDefaultModel: s.codexDefaultModel}
 			opts = d.composerModeOptions(draft)
+		} else if backend.Selected == backendDirectLocal {
+			opts = directLocalModes
 		} else if backend.Selected == backendLocal {
 			opts = localModes
 		}
@@ -131,8 +137,9 @@ func (d *desk) showNewTopicSetup(s *deskSession, title string, start func(useCod
 			for _, id := range d.modelOptions(codexDraft) {
 				available = append(available, topicModelChoice{label: id, modelID: id})
 			}
-		case backendLocal:
-			available = d.topicLocalModels(s.model)
+		case backendLocal, backendDirectLocal:
+			preferred = session.LocalRoute(preferred)
+			available = d.topicLocalModels(session.LocalRoute(s.model))
 			if preset, ok := d.localPreset(preferred); ok {
 				for _, choice := range available {
 					if choice.localModel == preset.Model {

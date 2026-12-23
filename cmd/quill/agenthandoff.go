@@ -50,6 +50,9 @@ func (d *desk) selectTabAgentWithModel(s *deskSession, codex bool, model string)
 			p := d.app.Preferences()
 			s.model, s.mode = p.StringWithFallback("newModel", "default"), p.StringWithFallback(prefNewMode, "auto")
 		}
+		if model == "" && !codex && session.DirectLocalModel(s.model) {
+			model = "default"
+		}
 		if model != "" {
 			s.model = model
 			d.localModeGuard(s)
@@ -58,6 +61,10 @@ func (d *desk) selectTabAgentWithModel(s *deskSession, codex bool, model string)
 		if pane := d.paneFor(s); pane != nil {
 			d.syncPaneControls(pane)
 		}
+		return
+	}
+	if session.DirectLocalModel(model) || session.DirectLocalModel(s.model) {
+		d.notify(s, "Choose the new backend in a fresh tab to keep this session’s history with its current provider.")
 		return
 	}
 	d.handoffAgent(s, &agentHandoff{toCodex: codex, model: model})
@@ -298,6 +305,9 @@ func (d *desk) finishAgentHandoff(old *deskSession, h *agentHandoff, saved strin
 				return
 			}
 		}
+	}
+	if !h.toCodex && h.model == "" && session.DirectLocalModel(model) {
+		model = "default"
 	}
 	if h.model != "" {
 		model = h.model

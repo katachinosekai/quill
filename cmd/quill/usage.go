@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/katachinosekai/quill/internal/session"
 	"slices"
 	"strings"
 	"time"
@@ -443,7 +444,7 @@ func (u *usagePanel) updateAgentUsage(s *deskSession) {
 	}
 	used, max := s.conv.Stats.ContextUsed, s.conv.Stats.ContextMax
 	if max <= 0 && isLocal(s.model) {
-		max = d.localWindows[s.model]
+		max = d.localWindows[session.LocalRoute(s.model)]
 	}
 	context := usageContext(used, max)
 	if context != "" {

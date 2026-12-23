@@ -6,6 +6,7 @@ import (
 
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/protocol"
+	"github.com/katachinosekai/quill/internal/session"
 	"github.com/katachinosekai/quill/internal/transcript"
 )
 
@@ -83,7 +84,7 @@ func (d *desk) restoreSessions(st *restoreState) {
 	for id, m := range st.Meta {
 		s := d.session(id)
 		if s == nil {
-			if (m.Persisted && !m.Codex) || m.Cwd == "" {
+			if (m.Persisted && !m.Codex && !session.DirectLocalModel(m.Model)) || m.Cwd == "" {
 				continue
 			}
 			s = &deskSession{id: id, cwd: m.Cwd, conv: chat.New(), loaded: true, created: time.Now()}
@@ -92,7 +93,10 @@ func (d *desk) restoreSessions(st *restoreState) {
 		}
 		s.codex = s.codex || m.Codex
 		s.codexEffort, s.codexDefaultModel = m.CodexEffort, m.CodexDefaultModel
-		if s.codex && len(st.CodexChats[id]) > 0 {
+		if session.DirectLocalModel(m.Model) {
+			s.cwd, s.persisted = m.Cwd, m.Persisted
+		}
+		if (s.codex || session.DirectLocalModel(m.Model)) && len(st.CodexChats[id]) > 0 {
 			if live, err := chat.RestoreLive(st.CodexChats[id]); err == nil {
 				s.conv, s.loaded = live, true
 				d.noteWindow(s)

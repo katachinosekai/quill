@@ -75,7 +75,9 @@ func serverModelID(server, model string) string { return session.ServerPrefix + 
 // fetchServerModels asks a server for its models (GET /v1/models, the
 // Anthropic and OpenAI list shape {data:[{id}]}).
 func fetchServerModels(c localServerConf) []string {
-	cl := &http.Client{Timeout: 3 * time.Second}
+	cl := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(c.URL, "/")+"/v1/models", nil)
 	if err != nil {
 		return nil

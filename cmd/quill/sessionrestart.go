@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2/dialog"
+
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 const codexRestartContext = "Codex starts a new native thread using a fresh kmem handoff. The Quill tab, transcript and draft stay in place."
@@ -233,6 +235,21 @@ func (d *desk) replaceSessionProcess(s *deskSession, h *agentHandoff, saved stri
 		}
 		s.restartActive = false
 		s.agentHandoff = nil
+		if session.DirectLocalModel(s.model) {
+			start := func() {
+				if err := d.ensureProcess(s); err != nil {
+					d.notify(s, "The session stopped, but could not restart: "+err.Error())
+					return
+				}
+				d.notify(s, "Session restarted.")
+				d.flushQueue(s)
+				d.updateChrome()
+			}
+			if !d.prepareExistingPreset(s, start) {
+				start()
+			}
+			return
+		}
 		if err := d.ensureProcess(s); err != nil {
 			d.notify(s, "The session stopped, but could not restart: "+err.Error())
 			return

@@ -19,6 +19,7 @@ import (
 const localPresetStartup = 2 * time.Minute
 
 func (d *desk) localPreset(model string) (localModelPreset, bool) {
+	model = session.LocalRoute(model)
 	if !strings.HasPrefix(model, session.ServerPrefix+"preset-") {
 		return localModelPreset{}, false
 	}
@@ -115,11 +116,12 @@ func (d *desk) prepareExistingPreset(s *deskSession, ready func()) bool {
 	if s.presetStarting {
 		return true
 	}
+	model := s.model
 	s.presetStarting = true
 	d.acquireLocalPreset(p, func(lease *localserver.Lease, err error) {
 		s.presetStarting = false
 		current, found := d.localPreset(s.model)
-		if d.sessions[s.id] != s || !found || current.modelID() != p.modelID() || !sameLocalPreset(current, p) {
+		if d.sessions[s.id] != s || s.model != model || !found || current.modelID() != p.modelID() || !sameLocalPreset(current, p) {
 			if lease != nil {
 				lease.Release()
 			}
@@ -131,7 +133,7 @@ func (d *desk) prepareExistingPreset(s *deskSession, ready func()) bool {
 			}
 			return
 		}
-		s.setPresetLease(p.modelID(), lease)
+		s.setPresetLease(model, lease)
 		if s.running() {
 			d.bindPresetLease(s, s.proc)
 		}

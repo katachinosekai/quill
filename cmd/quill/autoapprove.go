@@ -12,6 +12,8 @@ import (
 
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/protocol"
+
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 // Auto-approve: an approval that lasts until the user turns it off (user
@@ -230,7 +232,7 @@ func (d *desk) autoOffForEnd(id string) {
 // when the card's checkbox (or the phone's keepApproving) asked for it.
 // sendTo turns it off again if the message can't be sent (autoStartFailed).
 func (d *desk) keepApproving(s *deskSession, msg string) string {
-	if !d.keepNext || !d.planFirst || s == nil || s.codex || s.remote != nil {
+	if !d.keepNext || !d.planFirst || s == nil || s.codex || session.DirectLocalModel(s.model) || s.remote != nil {
 		return msg
 	}
 	starting, prev := !s.autoApprove, s.autoNote

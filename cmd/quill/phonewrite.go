@@ -232,7 +232,7 @@ func (a *phoneAPI) answer(s *deskSession, in writeBody) (map[string]any, *apiErr
 	question := it.Kind == chat.Permission && isQuestion(it)
 	switch in.Action {
 	case "allow", "allowAlways", "deny":
-		if it.Kind != chat.Permission || question && in.Action != "deny" {
+		if it.Kind != chat.Permission || question && in.Action != "deny" || in.Action == "allowAlways" && session.DirectLocalModel(s.model) {
 			return nil, badReq(in.Action + " does not fit this item")
 		}
 		if !pending {
@@ -416,8 +416,10 @@ func (a *phoneAPI) newSession(in writeBody) (map[string]any, *apiErr) {
 	case "", "online":
 	case "local":
 		models, modes = d.localModelList(), localModes
+	case "direct-local":
+		models, modes = d.directLocalModelList(), directLocalModes
 	default:
-		return nil, badReq("backend is online or local")
+		return nil, badReq("backend must be online, local, or direct-local")
 	}
 	model, mode := in.Model, firstNonEmpty(in.Mode, "default")
 	if model == "" {

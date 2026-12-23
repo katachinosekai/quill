@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/katachinosekai/quill/internal/live"
+	"github.com/katachinosekai/quill/internal/transcript"
 )
 
 func (d *desk) rememberTabTopic(slug string) {
@@ -40,7 +41,7 @@ func (d *desk) prepareColdTabs() coldTabReadiness {
 	var hasTopics, unknown bool
 	d.doWait(func() {
 		for _, id := range d.tabs {
-			if !slices.Contains(d.startupTabs, id) || d.org.Ended[id] || d.hiddenID(id, "") {
+			if !slices.Contains(d.startupTabs, id) || d.org.Ended[id] || d.hiddenID(id, "") || d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint {
 				continue
 			}
 			if slug := d.tabTopicCandidate(id); slug != "" {
@@ -120,6 +121,11 @@ func (d *desk) restoreColdTabs(ready coldTabReadiness) {
 		}
 		slug := d.tabTopicCandidate(id)
 		if slug == "" || !d.knownTabTopic(slug) || seen[slug] == id {
+			keep = append(keep, id)
+			continue
+		}
+		if d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint && seen[slug] == "" {
+			seen[slug] = id
 			keep = append(keep, id)
 			continue
 		}

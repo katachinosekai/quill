@@ -14,6 +14,7 @@ import (
 
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/folders"
+	"github.com/katachinosekai/quill/internal/session"
 	"github.com/katachinosekai/quill/internal/transcript"
 )
 
@@ -366,6 +367,9 @@ func (a *phoneAPI) session(id, group string) apiSession {
 	title, _, st := d.rowText(id)
 	info := d.infos[id]
 	out := apiSession{ID: id, Tab: a.tabIndex(id), Title: title, Group: group, Status: apiStatus[st], Folder: info.Cwd, Model: "", Mode: "default", Backend: "online", Kmem: d.org.Kmem[id], Tokens: int64(info.Usage.Total())}
+	if info.Entrypoint == transcript.DirectLocalEntrypoint {
+		out.Backend, out.Model, out.Mode = "direct-local", info.Model, firstNonEmpty(info.Mode, "default")
+	}
 	if !info.Last.IsZero() {
 		out.UpdatedMs = info.Last.UnixMilli()
 	}
@@ -376,6 +380,9 @@ func (a *phoneAPI) session(id, group string) apiSession {
 		out.Model, out.Mode = s.model, s.mode
 		if isLocal(s.model) {
 			out.Backend = "local"
+			if session.DirectLocalModel(s.model) {
+				out.Backend = "direct-local"
+			}
 		}
 		if st == stError {
 			out.Error = s.failed
@@ -449,8 +456,8 @@ func (a *phoneAPI) sessions(w http.ResponseWriter, phone string) {
 		topics := a.topicList()
 		body = map[string]any{
 			"v": 1, "boot": a.boot, "cursor": cursor, "usage": a.usage(), "sessions": list, "control": a.control(phone),
-			"models":   map[string]any{"online": modelChoices, "local": a.d.localModelList()},
-			"modes":    map[string]any{"online": modeChoices, "local": localModes},
+			"models":   map[string]any{"online": modelChoices, "local": a.d.localModelList(), "direct-local": a.d.directLocalModelList()},
+			"modes":    map[string]any{"online": modeChoices, "local": localModes, "direct-local": directLocalModes},
 			"projects": a.projects(), "actions": a.d.phoneActions(), "settings": a.d.phoneSettings(),
 		}
 		if topics != nil {
@@ -943,7 +950,7 @@ func (a *phoneAPI) item(s *deskSession, it *chat.Item, rev int, open *chat.Item)
 			detail, _ := capText(firstNonEmpty(it.Summary, it.ToolName), apiResultMax)
 			req["tool"] = it.ToolName
 			req["detail"] = detail
-			req["canAllowAlways"] = true
+			req["canAllowAlways"] = !session.DirectLocalModel(s.model)
 		}
 		m["request"] = req
 	case chat.Assistant:

@@ -37,10 +37,13 @@ var (
 )
 
 func isLocal(model string) bool {
-	return session.LocalModel(model) != ""
+	return session.DirectLocalModel(model) || session.LocalModel(model) != ""
 }
 
 func backendOf(model string) string {
+	if session.DirectLocalModel(model) {
+		return backendDirectLocal
+	}
 	if isLocal(model) {
 		return backendLocal
 	}
@@ -57,7 +60,7 @@ func setBackendButton(b *widget.Button, s *deskSession) bool {
 	if s.codex {
 		text = backendChatGPT
 	} else if isLocal(s.model) {
-		text, imp = backendLocal, widget.WarningImportance
+		text, imp = backendOf(s.model), widget.WarningImportance
 	}
 	if b.Text != text || b.Importance != imp {
 		grew := b.Text != text
@@ -182,7 +185,7 @@ func (d *desk) defaultLocal() string {
 }
 
 func (d *desk) localEnv(model string) []string {
-	n := d.localWindows[model]
+	n := d.localWindows[session.LocalRoute(model)]
 	if !isLocal(model) || n <= 0 {
 		return nil
 	}
@@ -225,7 +228,9 @@ func (d *desk) modelOptions(s *deskSession) []string {
 		return opts
 	}
 	opts := claudeModels
-	if isLocal(s.model) {
+	if session.DirectLocalModel(s.model) {
+		opts = d.directLocalModelList()
+	} else if isLocal(s.model) {
 		opts = d.localModelList()
 	}
 	if !contains(opts, s.model) {
@@ -237,6 +242,9 @@ func (d *desk) modelOptions(s *deskSession) []string {
 func modeOptions(s *deskSession) []string {
 	if s.codex {
 		return []string{"default"}
+	}
+	if session.DirectLocalModel(s.model) {
+		return directLocalModes
 	}
 	if isLocal(s.model) {
 		return localModes
@@ -265,8 +273,10 @@ func (d *desk) setBackend(s *deskSession, backend string) {
 	prefs := d.app.Preferences()
 	var model string
 	if backend == backendLocal {
-		s.lastClaude = s.model
-		prefs.SetString("lastClaudeModel", s.model)
+		if backendOf(s.model) == backendOnline {
+			s.lastClaude = s.model
+			prefs.SetString("lastClaudeModel", s.model)
+		}
 		model = d.defaultLocal()
 		if d.autoRC && d.rcForLocal() {
 			d.notify(s, "Remote Control is on, so this local session is still relayed through claude.ai. Turn off \"Remote Control for local sessions\" in the sidebar settings to keep it on this machine.")
@@ -282,6 +292,12 @@ func (d *desk) setBackend(s *deskSession, backend string) {
 }
 
 func (d *desk) localModeGuard(s *deskSession) {
+	if session.DirectLocalModel(s.model) {
+		if !contains(directLocalModes, s.mode) {
+			d.setMode(s, "default")
+		}
+		return
+	}
 	if isLocal(s.model) && !contains(localModes, s.mode) {
 		old := s.mode
 		d.setMode(s, "default")
@@ -507,7 +523,7 @@ func (d *desk) backendItems(s *deskSession, after func()) []*fyne.MenuItem {
 			d.refreshLocalModels()
 			d.selectTabAgentWithModel(s, false, d.defaultLocal())
 		})
-		return []*fyne.MenuItem{current, claude, local}
+		return []*fyne.MenuItem{current, claude, local, d.directLocalBackendItem(s, after)}
 	}
 	newCodex := fyne.NewMenuItem(backendChatGPT, func() { d.selectTabAgent(s, true) })
 	pick := func(backend string) *fyne.MenuItem {
@@ -527,7 +543,36 @@ func (d *desk) backendItems(s *deskSession, after func()) []*fyne.MenuItem {
 		after()
 	})
 	remote.Checked = s.rcOn
-	return []*fyne.MenuItem{pick(backendOnline), newCodex, pick(backendLocal), fyne.NewMenuItemSeparator(), remote}
+	items := []*fyne.MenuItem{pick(backendOnline), newCodex, pick(backendLocal), d.directLocalBackendItem(s, after)}
+	if !session.DirectLocalModel(s.model) {
+		items = append(items, fyne.NewMenuItemSeparator(), remote)
+	}
+	return items
+}
+
+func (d *desk) directLocalModelList() []string {
+	local := d.localModelList()
+	direct := make([]string, 0, len(local))
+	for _, model := range local {
+		direct = append(direct, directLocalRoute(model))
+	}
+	return direct
+}
+
+func (d *desk) directLocalBackendItem(s *deskSession, after func()) *fyne.MenuItem {
+	item := fyne.NewMenuItem(backendDirectLocal+" (Quill)", func() {
+		d.refreshLocalModels()
+		model := directLocalRoute(d.defaultLocal())
+		if s.codex {
+			d.selectTabAgentWithModel(s, false, model)
+		} else {
+			d.setModel(s, model)
+		}
+		after()
+	})
+	item.Checked = session.DirectLocalModel(s.model)
+	item.Disabled = !item.Checked && (s.persisted || s.running() || s.loading || countMessages(s.conv) != 0)
+	return item
 }
 
 func (d *desk) showBackendMenu(s *deskSession, b *widget.Button, after func()) {

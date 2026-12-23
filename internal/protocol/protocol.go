@@ -19,11 +19,12 @@ type Block struct {
 }
 
 type Message struct {
-	ID      string          `json:"id,omitempty"`
-	Role    string          `json:"role"`
-	Model   string          `json:"model,omitempty"`
-	Content json.RawMessage `json:"content"`
-	Usage   *Usage          `json:"usage,omitempty"`
+	StopReason string          `json:"stop_reason,omitempty"`
+	ID         string          `json:"id,omitempty"`
+	Role       string          `json:"role"`
+	Model      string          `json:"model,omitempty"`
+	Content    json.RawMessage `json:"content"`
+	Usage      *Usage          `json:"usage,omitempty"`
 }
 
 type Usage struct {

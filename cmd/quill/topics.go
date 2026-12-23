@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/katachinosekai/quill/internal/localserver"
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 // Topic tabs (docs/design/topic-tabs.md §3.1-§3.2, user 2026-11-22): a tab
@@ -511,6 +512,10 @@ func (d *desk) finishTopicPick(s *deskSession, t topicInfo, isNew bool) {
 		d.sendTo(s, codexTopicWelcome)
 		return
 	}
+	if session.DirectLocalModel(s.model) {
+		d.notify(s, "This topic uses Direct local. Send a message to start working with the selected model.")
+		return
+	}
 	if s.running() {
 		p := topicPromptFor(t, d.kmemFeatureCached(topicBriefingFeature), isNew)
 		d.sendResume(s, t.Slug, p)
@@ -543,9 +548,6 @@ func (d *desk) configureTopicSession(s *deskSession, t topicInfo, isNew bool, se
 	d.showNewTopicSetup(draft, t.Title, func(useCodex bool, model, mode string, preset *localModelPreset) {
 		if !d.pendingTopicTab(s) {
 			return
-		}
-		if preset != nil {
-			model = preset.modelID()
 		}
 		settings.Codex, settings.Model, settings.Mode = useCodex, model, mode
 		settings.Preset = preset != nil

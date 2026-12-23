@@ -728,6 +728,10 @@ func (c *Conversation) applySystem(ev *protocol.Event) []*Item {
 		c.Thinking = true
 	case "api_retry":
 		return []*Item{c.AddNotice("Retrying API request...")}
+	case "direct_local_mcp_unavailable":
+		if ev.Result != "" {
+			return []*Item{c.AddNotice(ev.Result)}
+		}
 	case "compact_boundary":
 		return []*Item{c.AddNotice("Conversation compacted")}
 	case "task_started", "task_progress", "task_notification", "task_updated":

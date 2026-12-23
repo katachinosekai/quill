@@ -112,6 +112,9 @@ func compactSource(conv *chat.Conversation) string {
 }
 
 func (d *desk) claudeCompact(ctx context.Context, model, text string) (string, error) {
+	if session.DirectLocalModel(model) {
+		return "", fmt.Errorf("Direct local context is managed by the local runtime")
+	}
 	args := []string{"-p", "--tools", "", "--max-turns", "1", "--no-session-persistence", "--output-format", "text", "--system-prompt", compactSystemMsg}
 	if m := session.LocalModel(model); m != "" {
 		args = append(args, "--model", m)
@@ -214,13 +217,13 @@ func (d *desk) clearSession(s *deskSession) {
 		}
 		return
 	}
-	if name := d.org.Kmem[s.id]; name != "" && d.kmemAvailable() {
+	if name := d.org.Kmem[s.id]; name != "" && d.kmemAvailable() && !session.DirectLocalModel(s.model) {
 		d.relaunchViaKmem(s.id, name)
 		return
 	}
 	if s.running() && (s.conv.Busy || s.proc.Busy()) {
 		s.clearAfterTurn = true
-		d.notify(s, "Clearing once Claude finishes this turn.")
+		d.notify(s, "Clearing when "+s.engineName()+" finishes this turn.")
 		return
 	}
 	d.clearNow(s)
@@ -262,6 +265,10 @@ func (d *desk) shownSuggestion(s *deskSession) string {
 func (d *desk) relaunchSession(id string) {
 	old := d.session(id)
 	if old == nil {
+		return
+	}
+	if session.DirectLocalModel(old.model) {
+		d.notify(old, "Restart this Direct local session to reconnect to the same model server.")
 		return
 	}
 	title, _, _ := d.rowText(id)

@@ -1224,6 +1224,9 @@ func (d *desk) mcpPane(s *deskSession) *fyne.Container {
 // fork
 
 func (d *desk) forkSession(s *deskSession) (*deskSession, error) {
+	if session.DirectLocalModel(s.model) {
+		return nil, fmt.Errorf("Direct local session history cannot be forked")
+	}
 	if s.running() && s.conv.Busy {
 		return nil, fmt.Errorf("wait for the current turn to finish")
 	}
@@ -1609,7 +1612,7 @@ func (d *desk) messageMenuItems(s *deskSession, it *chat.Item) []*fyne.MenuItem 
 		d.app.Clipboard().SetContent(it.Text)
 		d.notify(s, "Copied the message.")
 	}))
-	if it.UUID != "" {
+	if it.UUID != "" && !session.DirectLocalModel(s.model) {
 		items = append(items, fyne.NewMenuItemSeparator())
 		if it.Kind == chat.User {
 			items = append(items,

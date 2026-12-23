@@ -62,6 +62,21 @@ func (d *desk) commandsFor(s *deskSession) []protocol.Command {
 		}
 		return available
 	}
+	if s != nil && session.DirectLocalModel(s.model) {
+		out := []protocol.Command{
+			{Name: "copy", Description: "Copy the last reply"},
+			{Name: "exit", Description: "End the Direct local process"},
+			{Name: "model", Description: "Choose a model in a fresh Direct local tab"},
+			{Name: "permissions", Description: "Inspect the Direct local approval policy"},
+		}
+		for _, command := range localCommands {
+			if directLocalCommandSupported(command.Name) && command.Name != "copy" && command.Name != "exit" &&
+				command.Name != "model" && command.Name != "permissions" {
+				out = append(out, command)
+			}
+		}
+		return out
+	}
 	list := d.cmdList
 	if s != nil && s.proc != nil {
 		if c := s.proc.Commands(); len(c) > 0 {

@@ -18,6 +18,8 @@ import (
 	"github.com/katachinosekai/quill/internal/protocol"
 )
 
+const DirectLocalEntrypoint = "quill-direct-local"
+
 type Info struct {
 	ID         string
 	Path       string
@@ -27,6 +29,8 @@ type Info struct {
 	Last       time.Time
 	Messages   int
 	Entrypoint string
+	Model      string
+	Mode       string
 	Kmem       string
 	Usage      Tokens
 	Days       map[string]Tokens
@@ -104,7 +108,7 @@ func (s *Scanner) Scan() ([]Info, error) {
 		c, ok := s.cache[j.path]
 		s.mu.Unlock()
 		if ok && c.ModTime.Equal(j.fi.ModTime()) && c.Size == j.fi.Size() {
-			out[i], keep[i] = c, c.Messages > 0
+			out[i], keep[i] = c, c.Messages > 0 || c.Entrypoint == DirectLocalEntrypoint
 			continue
 		}
 		wg.Add(1)
@@ -134,7 +138,7 @@ func (s *Scanner) Scan() ([]Info, error) {
 			s.mu.Lock()
 			s.cache[j.path] = info
 			s.mu.Unlock()
-			out[i], keep[i] = info, info.Messages > 0
+			out[i], keep[i] = info, info.Messages > 0 || info.Entrypoint == DirectLocalEntrypoint
 		}(i, j)
 	}
 	wg.Wait()
@@ -158,6 +162,8 @@ type scanRec struct {
 	Timestamp   string          `json:"timestamp"`
 	Cwd         string          `json:"cwd"`
 	Entrypoint  string          `json:"entrypoint"`
+	Model       string          `json:"model"`
+	Mode        string          `json:"permissionMode"`
 	AiTitle     string          `json:"aiTitle"`
 	CustomTitle string          `json:"customTitle"`
 	Summary     string          `json:"summary"`
@@ -165,6 +171,7 @@ type scanRec struct {
 }
 
 var interesting = [][]byte{
+	[]byte(`"type":"` + DirectLocalEntrypoint + `"`), []byte(`"type":"permission-mode"`),
 	[]byte(`"type":"user"`), []byte(`"type":"assistant"`), []byte(`"type":"ai-title"`),
 	[]byte(`"type":"custom-title"`), []byte(`"type":"summary"`),
 }
@@ -237,6 +244,12 @@ func (fs *fileScan) line(line []byte, info *Info) {
 		return
 	}
 	switch rec.Type {
+	case DirectLocalEntrypoint:
+		info.Cwd, info.Entrypoint, info.Model = rec.Cwd, rec.Entrypoint, rec.Model
+	case "permission-mode":
+		if info.Entrypoint == DirectLocalEntrypoint {
+			info.Mode = rec.Mode
+		}
 	case "ai-title":
 		fs.aiTitle = rec.AiTitle
 	case "custom-title":

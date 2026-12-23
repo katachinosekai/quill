@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/katachinosekai/quill/internal/codex"
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 func desktopInspectorSection(name, arg string) (int, bool) {
@@ -89,6 +90,11 @@ func inspectorPermissions(s *deskSession) []string {
 		}
 		return append(lines, "Native Codex approvals appear in the chat.")
 	}
+	if session.DirectLocalModel(s.model) {
+		return []string{"Quill permission mode: " + firstNonEmpty(s.mode, "default"),
+			"Each native tool request needs a response in chat.",
+			directLocalBashUnavailable}
+	}
 	if isLocal(s.model) {
 		return []string{"Effective provider permission mode: Unavailable."}
 	}
@@ -131,6 +137,19 @@ func (d *desk) showSessionInspector(s *deskSession, section int, verbose bool) {
 			providerBody.SetText("MCP status is available on the owning Desktop.")
 			return
 		}
+		if session.DirectLocalModel(s.model) {
+			configs := d.directMCPPreference()[s.id]
+			if len(configs) == 0 {
+				providerBody.SetText("No MCP servers configured for this Direct local session.")
+			} else {
+				names := make([]string, 0, len(configs))
+				for _, server := range configs {
+					names = append(names, server.Name)
+				}
+				providerBody.SetText("Configured for this Direct local session\n\n" + strings.Join(names, "\n"))
+			}
+			return
+		}
 		if !s.running() || isLocal(s.model) {
 			providerBody.SetText("No compatible running provider. Start the session and refresh.")
 			return
@@ -157,6 +176,14 @@ func (d *desk) showSessionInspector(s *deskSession, section int, verbose bool) {
 				}
 			})
 		}()
+	}
+	if d.canConfigureDirectMCP(s) {
+		mcpActions.Add(widget.NewButton("Manage Direct local MCP servers", func() {
+			if d.canConfigureDirectMCP(s) {
+				panel.Hide()
+				d.showDirectMCP(s)
+			}
+		}))
 	}
 	canManageClaude := func() bool {
 		return canManage() && !s.codex && !isLocal(s.model)

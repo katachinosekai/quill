@@ -22,20 +22,21 @@ import (
 )
 
 type Options struct {
-	BridgeArgs []string
-	Binary     string
-	Cwd        string
-	Resume     string
-	SessionID  string
-	Model      string
-	Mode       string
-	ExtraArgs  []string
-	Env        []string
-	Chrome     string
-	AddDirs    []string
-	ResumeAt   string
-	Prompt     string
-	Name       string // --name: the session's display name, which other sessions see as its peer name
+	BridgeArgs   []string
+	StartupInput []byte `json:"-"`
+	Binary       string
+	Cwd          string
+	Resume       string
+	SessionID    string
+	Model        string
+	Mode         string
+	ExtraArgs    []string
+	Env          []string
+	Chrome       string
+	AddDirs      []string
+	ResumeAt     string
+	Prompt       string
+	Name         string // --name: the session's display name, which other sessions see as its peer name
 }
 
 func (o Options) Args() []string {
@@ -86,6 +87,20 @@ func (o Options) Args() []string {
 }
 
 const LocalPrefix = "ollama:"
+const DirectLocalPrefix = "direct-local:"
+
+func DirectLocalModel(model string) bool {
+	return strings.HasPrefix(model, DirectLocalPrefix)
+}
+
+func LocalRoute(model string) string {
+	return strings.TrimPrefix(model, DirectLocalPrefix)
+}
+
+func LocalAPIKey(model string) string {
+	s, _, _ := serverOf(LocalRoute(model))
+	return s.Key
+}
 
 // ServerPrefix marks a model on another Anthropic-compatible server for
 // open-weight models (llama.cpp, vLLM, LM Studio, LiteLLM, ...):
@@ -129,6 +144,7 @@ func serverOf(model string) (LocalServer, string, bool) {
 
 // LocalModel is the model name the local server knows ("" for Claude models).
 func LocalModel(model string) string {
+	model = LocalRoute(model)
 	if strings.HasPrefix(model, LocalPrefix) {
 		return strings.TrimPrefix(model, LocalPrefix)
 	}
@@ -140,6 +156,7 @@ func LocalModel(model string) string {
 
 // LocalBaseURL is where a local model's server answers ("" for Claude).
 func LocalBaseURL(model string) string {
+	model = LocalRoute(model)
 	if strings.HasPrefix(model, LocalPrefix) {
 		return OllamaHost()
 	}
@@ -177,7 +194,7 @@ func OllamaInsecure(host string) bool {
 }
 
 func LocalEnv(model string) []string {
-	if LocalModel(model) == "" {
+	if DirectLocalModel(model) || LocalModel(model) == "" {
 		return nil
 	}
 	token := "ollama"
@@ -270,6 +287,20 @@ func Start(opts Options, onEvent func(*protocol.Event)) (*Process, error) {
 		outR.Close()
 		os.Remove(errFile.Name())
 		return nil, startErr
+	}
+	if len(opts.StartupInput) != 0 {
+		_ = inW.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		_, err := inW.Write(opts.StartupInput)
+		_ = inW.SetWriteDeadline(time.Time{})
+		opts.StartupInput = nil
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			inW.Close()
+			outR.Close()
+			os.Remove(errFile.Name())
+			return nil, errors.New("could not deliver session startup configuration")
+		}
 	}
 	p := &Process{
 		opts:    opts,

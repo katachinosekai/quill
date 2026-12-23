@@ -217,10 +217,11 @@ func (s *deskSession) status() status {
 }
 
 type config struct {
-	ProjectsRoot string
-	CodexRoot    string
-	SessionsDir  string
-	ClaudeBin    string
+	ProjectsRoot    string
+	CodexRoot       string
+	DirectLocalRoot string
+	SessionsDir     string
+	ClaudeBin       string
 }
 
 type sideRow struct {
@@ -285,6 +286,9 @@ type desk struct {
 	pauseBanner       *fyne.Container
 	pauseText         *widget.Label
 	quillMove         *quillMoveNotice // one-time move-in notice (quilloperator.go)
+
+	directLocalScanner *transcript.Scanner
+
 	// kmem button bubble: what kmem asks the user for (bin, audit, maint,
 	// user tasks); kmembadge.go. The bin dialog: kmembin.go.
 	kmemBubble    *bubble
@@ -529,6 +533,9 @@ func newDesk(a fyne.App, w fyne.Window, cfg config) *desk {
 		created:       map[string]bool{},
 		do:            fyne.Do,
 		doWait:        fyne.DoAndWait,
+	}
+	if cfg.DirectLocalRoot != "" {
+		d.directLocalScanner = transcript.NewScanner(cfg.DirectLocalRoot)
 	}
 	d.pcLock = newPCLock()
 	d.takeOverUnlocks() // before initPhone: the phone server starts with them
@@ -1508,6 +1515,16 @@ func (d *desk) session(id string) *deskSession {
 		pp := p
 		s.terminal = &pp
 	}
+	if info.Entrypoint == transcript.DirectLocalEntrypoint {
+		s.model = info.Model
+		if contains(directLocalModes, info.Mode) {
+			s.mode = info.Mode
+		}
+		if !session.DirectLocalModel(s.model) {
+			// A missing route must fail closed instead of selecting Claude.
+			s.model = session.DirectLocalPrefix
+		}
+	}
 	d.sessions[id] = s
 	return s
 }
@@ -1582,7 +1599,7 @@ func (d *desk) open(id string) {
 				if conv.Cwd != "" {
 					s.cwd = conv.Cwd
 				}
-				if conv.Mode != "" && s.mode == "default" && contains(modeChoices, conv.Mode) {
+				if conv.Mode != "" && s.mode == "default" && contains(modeOptions(s), conv.Mode) {
 					s.mode = conv.Mode
 				}
 				if d.current == s {
@@ -1671,7 +1688,7 @@ func (d *desk) addSessionWithBackend(cwd, model, mode string, show, useCodex boo
 		ids = ids[len(ids)-2000:]
 	}
 	d.app.Preferences().SetStringList("createdSessions", ids)
-	if isLocal(model) && !contains(localModes, mode) {
+	if !contains(modeOptions(&deskSession{model: model, codex: useCodex}), mode) && isLocal(model) {
 		mode = "default"
 	}
 	s := &deskSession{codex: useCodex, id: id, cwd: cwd, model: model, mode: mode, conv: chat.New(), loaded: true, created: time.Now()}
@@ -1719,9 +1736,11 @@ func (d *desk) ensureProcess(s *deskSession) error {
 			s.failed = err.Error()
 			return err
 		}
-	} else if err := d.checkOllama(s.model); err != nil {
-		s.failed = err.Error()
-		return err
+	} else if !session.DirectLocalModel(s.model) {
+		if err := d.checkOllama(s.model); err != nil {
+			s.failed = err.Error()
+			return err
+		}
 	}
 	var opts session.Options
 	if s.codex {
@@ -1731,6 +1750,14 @@ func (d *desk) ensureProcess(s *deskSession) error {
 			s.failed = err.Error()
 			return err
 		}
+	} else if session.DirectLocalModel(s.model) {
+		var err error
+		opts, err = d.directLocalProcessOptions(s)
+		if err != nil {
+			s.failed = err.Error()
+			return err
+		}
+		d.warnInsecureOllama(s)
 	} else {
 		opts = d.processOptions(s)
 		d.warnInsecureOllama(s)
@@ -1837,7 +1864,7 @@ func (d *desk) handleEvent(s *deskSession, ev *protocol.Event) {
 	s.noteActivity(statusNow())
 	d.syncTargetSuggestion(s) // the main message box messages this assistant (mainbox.go)
 	if ev.Type == "system" && ev.Subtype == "init" && ev.SessionID != "" && ev.SessionID != s.id {
-		s.conv.AddNotice("Claude reported a different session id: " + ev.SessionID)
+		s.conv.AddNotice(s.engineName() + " reported a different session id: " + ev.SessionID)
 	}
 	if !s.codex {
 		items = append(items, d.planGate(s, ev, items)...)
@@ -2494,7 +2521,7 @@ func (d *desk) answer(s *deskSession, it *chat.Item, dec protocol.Decision) {
 	if it.PermState != chat.PermPending || !d.canAnswer(s) {
 		return
 	}
-	if dec == protocol.AllowAlways && !nativeSessionApprovalAvailable(it) {
+	if dec == protocol.AllowAlways && (session.DirectLocalModel(s.model) || !nativeSessionApprovalAvailable(it)) {
 		d.notify(s, "This request does not offer permission for the rest of the session.")
 		return
 	}
@@ -2566,6 +2593,14 @@ func (d *desk) answerQuestions(s *deskSession, it *chat.Item, answers map[string
 }
 
 func (d *desk) setModel(s *deskSession, model string) {
+	if s.model == model {
+		return
+	}
+	if (session.DirectLocalModel(model) || session.DirectLocalModel(s.model)) &&
+		(s.persisted || s.running() || s.loading || countMessages(s.conv) != 0) {
+		d.notify(s, "Choose the new backend or model in a fresh tab to keep this session’s history with its current provider.")
+		return
+	}
 	if s.codex {
 		if !s.codexComposerAvailable() || !contains(d.modelOptions(s), model) {
 			return
@@ -2617,6 +2652,9 @@ func (d *desk) setModel(s *deskSession, model string) {
 }
 
 func (d *desk) setMode(s *deskSession, mode string) {
+	if session.DirectLocalModel(s.model) && !contains(directLocalModes, mode) {
+		return
+	}
 	if s.codex {
 		if s.codexComposerAvailable() && contains(d.composerModeOptions(s), mode) {
 			s.mode = mode
@@ -2647,7 +2685,7 @@ func (d *desk) notify(s *deskSession, msg string) {
 }
 
 func (d *desk) autoRemote(s *deskSession) {
-	if s.codex || isHiddenSession(s) {
+	if s.codex || session.DirectLocalModel(s.model) || isHiddenSession(s) {
 		return // the kmem window's assistant never gets Remote Control
 	}
 	if !d.autoRC || s.proc == nil || isLocal(s.model) && !d.rcForLocal() {
@@ -2673,7 +2711,7 @@ func (d *desk) autoRemote(s *deskSession) {
 }
 
 func (d *desk) setRemoteControl(s *deskSession, on bool) {
-	if s.codex {
+	if s.codex || session.DirectLocalModel(s.model) {
 		return
 	}
 	if on && isLocal(s.model) && !d.rcForLocal() {
@@ -2753,6 +2791,15 @@ func (d *desk) refresh() {
 	}
 	defer d.refreshMu.Unlock()
 	infos, err := d.scanner.Scan()
+	if d.directLocalScanner != nil {
+		if local, localErr := d.directLocalScanner.Scan(); localErr == nil {
+			if err == nil || errors.Is(err, os.ErrNotExist) {
+				infos = append(infos, local...)
+				slices.SortStableFunc(infos, func(a, b transcript.Info) int { return b.Last.Compare(a.Last) })
+				err = nil
+			}
+		}
+	}
 	own := map[int]bool{}
 	d.ownPIDs.Range(func(k, _ any) bool {
 		own[k.(int)] = true
@@ -3216,6 +3263,18 @@ func (d *desk) planGateEvent(s *deskSession, ev *protocol.Event, items []*chat.I
 			}
 		}
 		if it == nil || it.PermState != chat.PermPending || !d.canAnswer(s) || isQuestion(it) {
+			return nil
+		}
+		if session.DirectLocalModel(s.model) {
+			// Plan approval permits making a native request. Each request still
+			// needs the approval card's answer.
+			if !d.planFirst || planCovers(s) || readOnlyRequest(it.Request, nil) {
+				return nil
+			}
+			if s.proc.DenyWith(it.RequestID, it.Request, planAsk(s)) == nil {
+				it.PermState = chat.PermPlanAsked
+				s.planWait = true
+			}
 			return nil
 		}
 		if s.retryCmd != "" && blockedCommand(it) == s.retryCmd {

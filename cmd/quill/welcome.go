@@ -12,6 +12,8 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 // Welcome (user 2026-11-21): questions on a new install, before the Setup
@@ -434,6 +436,10 @@ func (d *desk) newSessionModelSetting() fyne.CanvasObject {
 			}
 			return
 		}
+		if route, ok := strings.CutPrefix(v, backendDirectLocal+": "); ok {
+			d.app.Preferences().SetString("newModel", directLocalRoute(route))
+			return
+		}
 		name := strings.TrimPrefix(v, "Local: ")
 		for _, m := range d.localModelList() {
 			if strings.TrimPrefix(m, "ollama:") == name {
@@ -478,7 +484,7 @@ func (d *desk) syncNewSessionSetting() {
 	}
 	opts := []string{optNewOnline, optNewCodex}
 	for _, m := range d.localModelList() {
-		opts = append(opts, "Local: "+strings.TrimPrefix(m, "ollama:"))
+		opts = append(opts, "Local: "+strings.TrimPrefix(m, "ollama:"), backendDirectLocal+": "+m)
 	}
 	cur := d.app.Preferences().StringWithFallback("newModel", "default")
 	want := optNewOnline
@@ -486,6 +492,9 @@ func (d *desk) syncNewSessionSetting() {
 		want = optNewCodex
 	} else if isLocal(cur) {
 		want = "Local: " + strings.TrimPrefix(cur, "ollama:")
+		if session.DirectLocalModel(cur) {
+			want = backendDirectLocal + ": " + session.LocalRoute(cur)
+		}
 		if !contains(opts, want) {
 			opts = append(opts, want)
 		}

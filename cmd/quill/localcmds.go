@@ -87,12 +87,42 @@ func supportsCodexCommand(name string) bool {
 	return name == "clear" || name == "rename" || name == "export" || name == "diff" || name == "exit" || name == "quit"
 }
 
+func directLocalCommandSupported(name string) bool {
+	switch name {
+	case "clear", "copy", "cost", "diff", "exit", "quit", "export", "model", "permissions", "context", "status", "rename", "mcp":
+		return true
+	}
+	return false
+}
+
 func (d *desk) runLocalCommandFor(s *deskSession, text string) bool {
 	if !strings.HasPrefix(text, "/") {
 		return false
 	}
 	name, arg, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
 	arg = strings.TrimSpace(arg)
+	if s != nil && session.DirectLocalModel(s.model) {
+		if section, inspect := desktopInspectorSection(name, arg); inspect {
+			d.showSessionInspector(s, section, arg == "verbose")
+			return true
+		}
+		if name == "model" && s.persisted {
+			d.notify(s, "Choose a different model in a fresh Direct local tab.")
+			return true
+		}
+		if name == "model" && isLocal(arg) {
+			arg = directLocalRoute(arg)
+		}
+		if !directLocalCommandSupported(name) {
+			for _, cmd := range localCommands {
+				if name == cmd.Name {
+					d.notify(s, "/"+name+" is unavailable in Direct local sessions.")
+					return true
+				}
+			}
+			return false
+		}
+	}
 	if s != nil && s.codex && !supportsCodexCommand(name) {
 		for _, cmd := range localCommands {
 			if name == cmd.Name {

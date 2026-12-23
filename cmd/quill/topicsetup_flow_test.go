@@ -117,7 +117,7 @@ func TestNewTopicChangesBackendAndReopens(t *testing.T) {
 				d.showTopicPicker(s)
 				d.pickNewTopic(s, topic.Title)
 				backend := topicOverlaySelect(t, h, backendChatGPT)
-				if backend.Selected != initial || !slices.Equal(backend.Options, []string{backendChatGPT, claudeAgent, backendLocal}) {
+				if backend.Selected != initial || !slices.Equal(backend.Options, []string{backendChatGPT, claudeAgent, backendLocal, backendDirectLocal}) {
 					t.Fatalf("initial backend %q, choices %v", backend.Selected, backend.Options)
 				}
 				backend.SetSelected(target)

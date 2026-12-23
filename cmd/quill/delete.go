@@ -13,6 +13,9 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/katachinosekai/quill/internal/session"
+	"github.com/katachinosekai/quill/internal/transcript"
 )
 
 var sessionIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -37,7 +40,7 @@ func sessionFiles(root, id, transcriptPath string) ([]string, error) {
 			return nil, err
 		}
 		if filepath.Base(p) != id+".jsonl" || !within(root, p) {
-			return nil, errors.New("transcript is outside the Claude projects folder")
+			return nil, errors.New("transcript is outside the session history folder")
 		}
 		out = append(out, p)
 		if dir := filepath.Join(filepath.Dir(p), id); within(root, dir) {
@@ -80,17 +83,37 @@ func (d *desk) askDelete(id string) {
 	dlg.Show()
 }
 
-func (d *desk) deleteSession(id string) {
-	d.trashHandoff(id)
+func (d *desk) sessionHistoryFiles(id string) ([]string, error) {
 	path := ""
 	if info, ok := d.infos[id]; ok {
 		path = info.Path
 	}
 	root := d.cfg.ProjectsRoot
-	if d.isCodexSession(id) {
+	s := d.sessions[id]
+	direct := s != nil && session.DirectLocalModel(s.model) || d.infos[id].Entrypoint == transcript.DirectLocalEntrypoint
+	var history string
+	if direct {
+		log, contextPath, err := d.directLocalFiles(id)
+		if err != nil {
+			return nil, err
+		}
+		root, path, history = d.cfg.DirectLocalRoot, log, contextPath
+	} else if d.isCodexSession(id) {
 		root, path = d.cfg.CodexRoot, d.codexTranscript(id)
 	}
 	files, err := sessionFiles(root, id, path)
+	if err != nil {
+		return nil, err
+	}
+	if history != "" {
+		files = append(files, history)
+	}
+	return files, nil
+}
+
+func (d *desk) deleteSession(id string) {
+	d.trashHandoff(id)
+	files, err := d.sessionHistoryFiles(id)
 	if err != nil {
 		dialog.ShowError(err, d.win)
 		return

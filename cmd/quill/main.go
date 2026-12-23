@@ -32,6 +32,9 @@ func audioIdentity() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == directLocalCommand {
+		os.Exit(runDirectLocalAgent(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "codex-bridge" {
 		os.Exit(runCodexBridge(os.Args[2:]))
 	}
@@ -158,10 +161,11 @@ func runWindowWith(claudeBin, sock string) int {
 	a.SetIcon(appIcon)
 	w := a.NewWindow("Quill")
 	d := newDesk(a, w, config{
-		ProjectsRoot: transcript.DefaultRoot(),
-		CodexRoot:    codexRoot(),
-		SessionsDir:  live.DefaultDir(),
-		ClaudeBin:    claudeBin,
+		ProjectsRoot:    transcript.DefaultRoot(),
+		CodexRoot:       codexRoot(),
+		DirectLocalRoot: directLocalRoot(),
+		SessionsDir:     live.DefaultDir(),
+		ClaudeBin:       claudeBin,
 	})
 	defer d.localLauncher.Close()
 	d.animate = true

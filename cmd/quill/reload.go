@@ -476,7 +476,7 @@ func takeRestore() *restoreState {
 
 func (d *desk) saveCodexChats(st *restoreState) error {
 	for id, s := range d.sessions {
-		if !s.codex || s.remote != nil || s.conv == nil || len(s.conv.Items) == 0 {
+		if (!s.codex && !session.DirectLocalModel(s.model)) || s.remote != nil || s.conv == nil || len(s.conv.Items) == 0 {
 			continue
 		}
 		raw, err := s.conv.MarshalLive()
@@ -505,7 +505,7 @@ func (d *desk) applyRestore(st *restoreState) {
 			s = &deskSession{id: hs.ID, cwd: hs.Cwd, title: hs.Title, model: hs.Model, mode: hs.Mode, conv: chat.New(), loaded: true, persisted: true, created: time.Now()}
 			d.sessions[hs.ID] = s
 		}
-		s.codex = s.codex || len(hs.Handle.Opts.BridgeArgs) > 0
+		s.codex = s.codex || len(hs.Handle.Opts.BridgeArgs) > 0 && hs.Handle.Opts.BridgeArgs[0] == "codex-bridge"
 		s.model, s.mode = hs.Model, hs.Mode
 		if hs.Hidden {
 			d.markHiddenAs(s, hs.Role) // before reattach: no tab, no Remote Control

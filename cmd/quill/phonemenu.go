@@ -112,8 +112,11 @@ func (a *phoneAPI) menuAction(s *deskSession, action string, in writeBody) (map[
 			d.saveOrg()
 		}
 		d.addTab(id)
+		if d.prepareExistingPreset(s, func() { d.startResumedSession(s) }) {
+			return a.sessionOut(id), nil
+		}
 		if err := d.ensureProcess(s); err != nil {
-			return nil, &apiErr{http.StatusInternalServerError, "internal", "could not start claude: " + err.Error()}
+			return nil, &apiErr{http.StatusInternalServerError, "internal", "could not start " + s.engineName() + ": " + err.Error()}
 		}
 		d.refreshSidebar()
 		return a.sessionOut(id), nil
@@ -127,11 +130,7 @@ func (a *phoneAPI) menuAction(s *deskSession, action string, in writeBody) (map[
 		if s.terminal != nil && !s.running() {
 			return nil, &apiErr{http.StatusConflict, "blocked", "the session is open in a terminal; end it there first"}
 		}
-		path := ""
-		if info, ok := d.infos[id]; ok {
-			path = info.Path
-		}
-		if _, err := sessionFiles(d.cfg.ProjectsRoot, id, path); err != nil {
+		if _, err := d.sessionHistoryFiles(id); err != nil {
 			return nil, &apiErr{http.StatusInternalServerError, "internal", err.Error()}
 		}
 		d.deleteSession(id)

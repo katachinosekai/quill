@@ -259,6 +259,9 @@ func (s *deskSession) engineName() string {
 	if s.codex {
 		return "Codex"
 	}
+	if session.DirectLocalModel(s.model) {
+		return backendDirectLocal
+	}
 	return "Claude"
 }
 
