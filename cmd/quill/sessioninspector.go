@@ -117,6 +117,12 @@ func (d *desk) showSessionInspector(s *deskSession, section int, verbose bool) {
 	providerBody := inspectorText("")
 	refreshMCP := widget.NewButton("Refresh", nil)
 	perms := container.NewVBox(inspectorText(strings.Join(inspectorPermissions(s), "\n")))
+	if s.providerRecovery.draft != nil {
+		perms.Add(widget.NewButton("Review session recovery…", func() {
+			panel.Hide()
+			d.offerRecoveryDraft(s)
+		}))
+	}
 	mcpActions := container.NewHBox(refreshMCP)
 	provider := container.NewBorder(mcpActions, nil, nil, nil, container.NewVScroll(providerBody))
 	var closed, loaded bool

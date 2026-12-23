@@ -36,6 +36,8 @@ type sessMeta struct {
 	Role              string          `json:"role,omitempty"`   // its hidden role; "" = kmem (older files)
 	ResumeAt          string          `json:"resumeAt,omitempty"`
 	ForkOf            string          `json:"forkOf,omitempty"`
+
+	ProviderRecovery *savedProviderRecovery `json:"providerRecovery,omitempty"`
 }
 
 type savedKmem struct {
@@ -55,6 +57,7 @@ func (d *desk) saveSessions(st *restoreState) {
 			RetryCmd: s.retryCmd, RetryRules: s.retryRules, RetryDest: s.retryDest, CompactFrom: s.compactFrom, RotateNo: s.rotateNo,
 			Chrome: s.chrome, AddDirs: s.addDirs, ResumeAt: s.resumeAt, ForkOf: s.forkOf}
 		m.Hidden, m.Role = handedRole(s)
+		m.ProviderRecovery = s.providerRecovery.saveDraft()
 		if ks := s.kmemSave; ks != nil {
 			m.KmemSave = &savedKmem{Name: ks.name, Asked: ks.asked, Spare: ks.spare, End: ks.end}
 		}
@@ -116,6 +119,7 @@ func (d *desk) restoreSessions(st *restoreState) {
 		if k := m.KmemSave; k != nil {
 			s.kmemSave = &kmemSave{name: k.Name, asked: k.Asked, spare: k.Spare, end: k.End}
 		}
+		s.providerRecovery.restoreDraft(m.ProviderRecovery)
 		if m.Hidden {
 			d.markHiddenAs(s, m.Role)
 		}

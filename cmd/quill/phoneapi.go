@@ -950,7 +950,7 @@ func (a *phoneAPI) item(s *deskSession, it *chat.Item, rev int, open *chat.Item)
 			detail, _ := capText(firstNonEmpty(it.Summary, it.ToolName), apiResultMax)
 			req["tool"] = it.ToolName
 			req["detail"] = detail
-			req["canAllowAlways"] = !session.DirectLocalModel(s.model)
+			req["canAllowAlways"] = sessionApprovalAvailable(s, it)
 		}
 		m["request"] = req
 	case chat.Assistant:

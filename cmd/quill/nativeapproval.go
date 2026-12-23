@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/katachinosekai/quill/internal/chat"
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 type nativeApproval struct {
@@ -28,6 +29,10 @@ type nativeApproval struct {
 
 func codexCommandPermission(it *chat.Item) bool {
 	return it.ToolName == "Codex command" || it.ToolName == "Codex file changes"
+}
+
+func sessionApprovalAvailable(s *deskSession, it *chat.Item) bool {
+	return (s == nil || !session.DirectLocalModel(s.model)) && nativeSessionApprovalAvailable(it)
 }
 
 func nativeSessionApprovalAvailable(it *chat.Item) bool {

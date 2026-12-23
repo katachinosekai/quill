@@ -64,6 +64,9 @@ func (d *desk) sendOrQueue(s *deskSession, text string) {
 }
 
 func (d *desk) flushQueue(s *deskSession) {
+	if s.providerRecovery.paused {
+		return
+	}
 	defer d.flushPeerMessage(s)
 	if len(s.queue) == 0 || s.qedit != nil || !s.running() || s.stopping || s.loading || s.takeover || s.shouldQueue() || d.usagePaused && !s.codex {
 		return
@@ -121,7 +124,9 @@ func (d *desk) drawQueue(v *chatView, s *deskSession) {
 		}
 		return m
 	}
-	if len(s.queue) > 0 {
+	if len(s.queue) > 0 && s.providerRecovery.paused {
+		rows = append(rows, head("Queue paused after a provider refusal · Use Send now to submit a reviewed message"))
+	} else if len(s.queue) > 0 {
 		rows = append(rows, head("Queued, sent when "+s.engineName()+" finishes · ↑ in an empty box edits the last one"))
 	}
 	if s.qedit != nil {

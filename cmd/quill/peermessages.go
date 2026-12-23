@@ -355,6 +355,9 @@ func (d *desk) pollPeerMessages(now time.Time) {
 }
 
 func (d *desk) flushPeerMessage(s *deskSession) {
+	if s != nil && s.providerRecovery.paused {
+		return
+	}
 	if s == nil || s.remote != nil || !s.running() || s.loading || s.stopping || s.takeover || s.terminal != nil ||
 		s.codexUpgrading || s.pendingEnd != 0 || s.kmemSave != nil || s.endWait != nil || s.queueBlocked() || s.qedit != nil ||
 		s.conv.Busy || s.proc.Busy() || s.inTurn || len(s.queue) != 0 || s.planWait || hasPendingPlan(s) || s.conv.AsksApproval() ||

@@ -73,6 +73,8 @@ func (s status) String() string {
 }
 
 type deskSession struct {
+	providerRecovery providerRecoveryState
+
 	presetLease      *localserver.Lease
 	presetLeaseModel string
 	presetLeaseProc  *session.Process
@@ -1854,7 +1856,8 @@ func (d *desk) handleEvent(s *deskSession, ev *protocol.Event) {
 			s.inTurn, s.codexWaiting = true, false
 		}
 	}
-	finishedCodexPlan := s.codex && d.planFirst && ev.Type == "result" &&
+	recoveryRefused := d.observeProviderRecovery(s, ev)
+	finishedCodexPlan := !recoveryRefused && s.codex && d.planFirst && ev.Type == "result" &&
 		!turnFailed(ev) && !strings.HasPrefix(ev.TerminalReason, "aborted") &&
 		s.pendingRevision == nil && s.agentHandoff == nil && !codexNativeApprovalPending(s)
 	items := s.conv.Apply(ev)
@@ -1877,7 +1880,9 @@ func (d *desk) handleEvent(s *deskSession, ev *protocol.Event) {
 	if ev.Type == "result" {
 		if !s.codex && s.agentHandoff == nil {
 			d.kmemAfterTurn(s)
-			d.checkAutoHandoff(s)
+			if !recoveryRefused {
+				d.checkAutoHandoff(s)
+			}
 		} else if s.codex {
 			s.inTurn = s.conv.Busy
 		}
@@ -1932,6 +1937,11 @@ func (d *desk) handleEvent(s *deskSession, ev *protocol.Event) {
 		}
 		d.refreshSidebarSoon()
 	}
+	if recoveryRefused && s.providerRecovery.draft != nil {
+		draft := s.providerRecovery.draft
+		d.syncQueue(s)
+		d.flashProviderRecovery(s, draft.decision.Notice(draft.text != ""))
+	}
 	if urgent || ev.Type == "user" || ev.Type == "control_cancel_request" {
 		// Any assistant's badge and button (not only kmem's): a question or
 		// plan came, or was answered, while its box is closed (t98af12).
@@ -1948,7 +1958,9 @@ func (d *desk) handleEvent(s *deskSession, ev *protocol.Event) {
 	}
 	if ev.Type == "result" && ev.Subtype != protocol.ResultContinuing {
 		if !d.finishApprovalInterrupt(s) {
-			d.refreshLegacyCodexBridge(s)
+			if !recoveryRefused {
+				d.refreshLegacyCodexBridge(s)
+			}
 			d.flushQueue(s)
 		}
 		d.trySwap()
@@ -2040,6 +2052,7 @@ func (d *desk) handleExit(s *deskSession, p *session.Process, err error) {
 	if s.proc != p {
 		return
 	}
+	d.providerRecoveryProcessExited(s)
 	d.unkeepSession(s.id)
 	if h := s.agentHandoff; h != nil && !s.stopping && h.phase != handoffVerifying {
 		d.failAgentHandoff(s, h, errors.New("the source agent stopped"))
@@ -2341,6 +2354,7 @@ func (d *desk) deliverTurnWithOrigin(s *deskSession, text string, steer, peer bo
 	} else {
 		s.autoPeer = false
 	}
+	recoveryIdle := !s.inTurn && !s.conv.Busy
 	s.inTurn = true
 	defer d.keepGate(s) // the message may have ended or started the plan's approval
 	send := s.proc.Send
@@ -2352,6 +2366,9 @@ func (d *desk) deliverTurnWithOrigin(s *deskSession, text string, steer, peer bo
 		err = s.proc.SendCodex(text+note, steer, d.codexTurnSettings(s))
 	} else {
 		err = send(text + note)
+	}
+	if err != nil {
+		s.providerRecovery.active = providerRecoveryTurn{}
 	}
 	if err != nil && (peer || s.codex && cardGo) {
 		s.inTurn = false
@@ -2370,6 +2387,7 @@ func (d *desk) deliverTurnWithOrigin(s *deskSession, text string, steer, peer bo
 		d.chatFor(s, []*chat.Item{it, s.conv.AddError("Send failed: " + err.Error())})
 		return false
 	}
+	d.beginProviderRecoveryTurn(s, it, !steer && !peer && !cardGo && !notFromUser(typed) && !isRetry(typed), recoveryIdle)
 	s.autoStarting = false
 	if coordinationChanged {
 		s.claudeCoordination, s.claudeCoordinationSet = guide, true
@@ -2521,7 +2539,7 @@ func (d *desk) answer(s *deskSession, it *chat.Item, dec protocol.Decision) {
 	if it.PermState != chat.PermPending || !d.canAnswer(s) {
 		return
 	}
-	if dec == protocol.AllowAlways && (session.DirectLocalModel(s.model) || !nativeSessionApprovalAvailable(it)) {
+	if dec == protocol.AllowAlways && !sessionApprovalAvailable(s, it) {
 		d.notify(s, "This request does not offer permission for the rest of the session.")
 		return
 	}

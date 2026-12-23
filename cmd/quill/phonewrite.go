@@ -232,7 +232,7 @@ func (a *phoneAPI) answer(s *deskSession, in writeBody) (map[string]any, *apiErr
 	question := it.Kind == chat.Permission && isQuestion(it)
 	switch in.Action {
 	case "allow", "allowAlways", "deny":
-		if it.Kind != chat.Permission || question && in.Action != "deny" || in.Action == "allowAlways" && session.DirectLocalModel(s.model) {
+		if it.Kind != chat.Permission || question && in.Action != "deny" || in.Action == "allowAlways" && !sessionApprovalAvailable(s, it) {
 			return nil, badReq(in.Action + " does not fit this item")
 		}
 		if !pending {

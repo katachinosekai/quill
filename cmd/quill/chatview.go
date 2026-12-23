@@ -22,7 +22,6 @@ import (
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/codex"
 	"github.com/katachinosekai/quill/internal/protocol"
-	"github.com/katachinosekai/quill/internal/session"
 )
 
 const (
@@ -1425,7 +1424,7 @@ func (v *chatView) renderPermission(it *chat.Item) fyne.CanvasObject {
 		allow := glowButton("Allow", theme.ConfirmIcon(), colIdle, ok, v.guarded(func() { v.d.answer(owner, it, protocol.Allow) }))
 		always := glowButton("Allow always (this session)", nil, colAccent, ok, v.guarded(func() { v.d.answer(owner, it, protocol.AllowAlways) }))
 		deny := glowButton("Deny", theme.CancelIcon(), colError, ok, v.guarded(func() { v.d.answer(owner, it, protocol.Deny) }))
-		if session.DirectLocalModel(owner.model) || it.ToolName == codex.SettingsApproval || native && !nativeSessionApprovalAvailable(it) {
+		if it.ToolName == codex.SettingsApproval || !sessionApprovalAvailable(owner, it) {
 			parts = append(parts, v.buttonRow(allow, deny))
 		} else {
 			parts = append(parts, v.buttonRow(allow, always, deny))

@@ -83,6 +83,7 @@ func ContentText(raw json.RawMessage) string {
 }
 
 type StreamDelta struct {
+	StopReason  string `json:"stop_reason,omitempty"`
 	Type        string `json:"type"`
 	Text        string `json:"text,omitempty"`
 	PartialJSON string `json:"partial_json,omitempty"`
@@ -207,6 +208,25 @@ func ParseLine(line []byte) (*Event, error) {
 
 func (e *Event) IsSubagent() bool {
 	return e.ParentToolUseID != nil && *e.ParentToolUseID != ""
+}
+
+// IsProviderRefusal uses structured turn metadata, never displayed text.
+func (e *Event) IsProviderRefusal() bool {
+	if e.IsSubagent() || e.IsSidechain {
+		return false
+	}
+	switch e.Type {
+	case "system":
+		return e.Subtype == "model_refusal_no_fallback"
+	case "assistant":
+		return e.Message != nil && e.Message.StopReason == "refusal"
+	case "stream_event":
+		return e.Event != nil && e.Event.Type == "message_delta" &&
+			e.Event.Delta != nil && e.Event.Delta.StopReason == "refusal"
+	case "result":
+		return e.TerminalReason == "refusal"
+	}
+	return false
 }
 
 func (e *Event) LastContext(model ...string) (used, window int) {
