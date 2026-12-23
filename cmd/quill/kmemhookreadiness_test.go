@@ -28,6 +28,8 @@ func TestKmemHookProbeUsesNativeSessionOnce(t *testing.T) {
 		line := strings.Join(args, " ")
 		switch {
 		case line == "version --json":
+			return `{"api":1,"kmem":"1.15.1","features":[]}`, nil
+		case line == "--as zomboid version --json":
 			return `{"api":1,"kmem":"1.15.3","features":["rollout-session-guard"]}`, nil
 		case line == "rollout status --json":
 			return `{"api":1,"rollout":{"candidate":"1.15.3","stages":[{"name":"zomboid"}]}}`, nil
@@ -46,6 +48,7 @@ func TestKmemHookProbeUsesNativeSessionOnce(t *testing.T) {
 		return "", nil
 	}
 
+	d.kmemVer.reset()
 	var s *deskSession
 	p := &kmemPanel{d: d}
 	h.ui(func() {
@@ -61,7 +64,7 @@ func TestKmemHookProbeUsesNativeSessionOnce(t *testing.T) {
 			t.Fatal("an out-of-stage session received a probe")
 		}
 		if raw := providerThread.Load(); raw == nil || raw == s.id {
-			t.Fatalf("rollout read used Quill tab identity rather than the native provider thread")
+			t.Fatalf("rollout read did not use the native provider thread: %v (%s)", raw, p.hookStatus)
 		}
 		eligible.Store(true)
 		p.refreshHookReadiness()

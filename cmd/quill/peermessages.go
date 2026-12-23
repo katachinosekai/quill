@@ -259,6 +259,9 @@ func (d *desk) routePeerMessage(r operatorMessageRequest, now time.Time) operato
 	if problem != "" {
 		return operatorMessageReceipt{Error: problem}
 	}
+	if target.stoppingForAttachedEnd() {
+		return operatorMessageReceipt{Error: attachedEndSendBlocked}
+	}
 	msg, problem := newPeerMessage(to, firstNonEmpty(r.from, "local"), r, now)
 	if problem != "" {
 		return operatorMessageReceipt{Error: problem}
@@ -306,6 +309,10 @@ func (d *desk) changePeerMessage(store *peerMessages, i int, r operatorMessageRe
 		}
 		return rep
 	case "replace":
+		target, _ := d.peerRecipient(msg.To)
+		if target.stoppingForAttachedEnd() {
+			return operatorMessageReceipt{Error: attachedEndSendBlocked}
+		}
 		replacement, problem := newPeerMessage(msg.To, msg.From, r, now)
 		if problem != "" {
 			return operatorMessageReceipt{Error: problem}
@@ -315,7 +322,6 @@ func (d *desk) changePeerMessage(store *peerMessages, i int, r operatorMessageRe
 		store.Pending[i] = replacement
 		store.Receipts = append(store.Receipts, rep)
 		d.savePeerMessages()
-		target, _ := d.peerRecipient(msg.To)
 		return d.peerSendReceipt(target, store, replacement)
 	}
 	return operatorMessageReceipt{Error: "unknown message operation"}

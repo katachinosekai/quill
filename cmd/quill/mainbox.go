@@ -276,7 +276,7 @@ func (d *desk) sendTargeted(in *sendEntry, text string, now bool) bool {
 		return true
 	}
 	a := d.assistByRole(role)
-	if a == nil || d.saveQueueEdit(a.s, in, text) || pendingRevisionMatches(a.s, text) {
+	if a == nil || d.blockAttachedEndSend(a.s) || d.saveQueueEdit(a.s, in, text) || pendingRevisionMatches(a.s, text) {
 		return true
 	}
 	if now && d.reviseApproval(a.s, in, text) || !now && d.reviseTypedApproval(a.s, in, text) {

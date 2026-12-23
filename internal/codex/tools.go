@@ -3,8 +3,10 @@ package codex
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -185,6 +187,12 @@ func (b *bridge) runKmemTool(id json.RawMessage, args []string) error {
 
 func (b *bridge) kmemArgv(args ...string) []string {
 	return append(append([]string(nil), b.opts.KmemCommand...), args...)
+}
+
+// KmemTaskActor stays the same when a Quill tab replaces its native thread.
+func KmemTaskActor(tabID string) string {
+	identity := sha256.Sum256([]byte(tabID))
+	return "codex-" + fmt.Sprintf("%x", identity[:16])
 }
 
 // kmemBrief loads the shared brief and the assigned topic for the first turn.

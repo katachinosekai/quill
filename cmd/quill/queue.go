@@ -52,6 +52,9 @@ func (s *deskSession) queueBlocked() bool {
 
 // sendOrQueue uses the same turn delivery rules as the main message box.
 func (d *desk) sendOrQueue(s *deskSession, text string) {
+	if d.blockAttachedEndSend(s) {
+		return
+	}
 	if s.shouldQueue() {
 		s.queue = append(s.queue, text)
 		d.syncQueue(s)

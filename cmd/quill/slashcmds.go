@@ -9,7 +9,6 @@ import (
 	"image/color"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -234,49 +233,6 @@ func (d *desk) cmdExport(s *deskSession, arg string) {
 	}
 	choose = dialog.NewCustom("Export conversation", "Cancel", container.NewVBox(append(objs[:1], append([]fyne.CanvasObject{btns}, objs[1:]...)...)...), d.win)
 	choose.Show()
-}
-
-// diff
-
-func gitDiff(dir string) (string, error) {
-	run := func(args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		var out, errb bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errb
-		if err := cmd.Run(); err != nil {
-			return "", fmt.Errorf("%s", strings.TrimSpace(errb.String()))
-		}
-		return out.String(), nil
-	}
-	status, err := run("status", "--short")
-	if err != nil {
-		return "", err
-	}
-	diff, err := run("--no-pager", "diff", "HEAD")
-	if err != nil {
-		diff, _ = run("--no-pager", "diff")
-	}
-	if len(diff) > 400000 {
-		diff = headText(diff, 400000) + "\n… (cut at 400 KB)"
-	}
-	if strings.TrimSpace(status) == "" {
-		return "No changes in " + tildePath(dir) + ".", nil
-	}
-	return "git status --short\n\n" + status + "\n" + diff, nil
-}
-
-func (d *desk) cmdDiff(s *deskSession) {
-	dir := s.cwd
-	go func() {
-		text, err := gitDiff(dir)
-		d.do(func() {
-			if err != nil {
-				d.notify(s, "No git diff for "+tildePath(dir)+": "+err.Error())
-				return
-			}
-			d.textDialog("Changes in "+tildePath(dir), text)
-		})
-	}()
 }
 
 // memory
@@ -1160,10 +1116,12 @@ func (d *desk) mcpToolsDialog(sv mcpServer) {
 	dlg.Show()
 }
 
+type claudeMCPStatus struct {
+	Servers []mcpServer `json:"mcpServers"`
+}
+
 func parseMCP(raw json.RawMessage) []mcpServer {
-	var r struct {
-		Servers []mcpServer `json:"mcpServers"`
-	}
+	var r claudeMCPStatus
 	_ = json.Unmarshal(raw, &r)
 	return r.Servers
 }
@@ -1720,7 +1678,8 @@ func (d *desk) sessionToolsItem(id string) *fyne.MenuItem {
 		fyne.NewMenuItem("Show changes (git diff)", run(d.cmdDiff)),
 		fyne.NewMenuItem("Background tasks", run(d.cmdTasks)),
 		fyne.NewMenuItemSeparator(),
-		fyne.NewMenuItem("MCP servers", run(d.cmdMCP)),
+		fyne.NewMenuItem("Session inspector", run(func(s *deskSession) { d.showSessionInspector(s, 0, false) })),
+		fyne.NewMenuItem("MCP servers", run(func(s *deskSession) { d.showSessionInspector(s, 3, false) })),
 		fyne.NewMenuItem("Claude in Chrome...", run(func(s *deskSession) { d.cmdChrome(s, "") })),
 		fyne.NewMenuItem("Add working folder...", run(func(s *deskSession) { d.cmdAddDir(s, "") })),
 	)

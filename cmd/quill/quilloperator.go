@@ -270,8 +270,14 @@ func quillIssueItems(ts []kmemTask) []badgeItem {
 	return items
 }
 
-// assistantsBoot reattaches processes from a live reload.
+// assistantsBoot restores selected Codex chats and reattaches live Claude processes.
 func (d *desk) assistantsBoot() {
+	for _, role := range []*assistRole{quillRole, kmemRole} {
+		a := d.selectedOperator(role)
+		if isCodexAssistant(a.role.id) {
+			d.bindSavedCodexAssistant(a)
+		}
+	}
 	for _, a := range []*assistant{d.assist(), d.quillAssist()} {
 		if s := d.assistOwner(a); s != nil && hiddenRole(s) == a.role.hidden && s.running() && !s.stopping {
 			d.assistAdopt(a, s)
@@ -535,8 +541,16 @@ func quillOpBlocked(d *desk, a *assistant) bool {
 	return true
 }
 
-// openQuillOperator brings up the operator's box.
+func (d *desk) quillWindowOwnsTopic() bool {
+	return d.quillOpOn() || d.app.Preferences().Bool("quillAgentCodex")
+}
+
+// openQuillOperator brings up the selected operator's box.
 func (d *desk) openQuillOperator() {
+	if d.selectedOperator(quillRole).role == codexQuillRole {
+		d.openQuillCodex()
+		return
+	}
 	if h := d.hostFor(roleQuill); h.open != nil {
 		h.open()
 	}

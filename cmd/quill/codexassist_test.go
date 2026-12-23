@@ -1,10 +1,63 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/katachinosekai/quill/internal/codex"
+	"github.com/katachinosekai/quill/internal/transcript"
 	"testing"
 
 	"github.com/katachinosekai/quill/internal/protocol"
 )
+
+func TestColdStartupBindsSelectedOperatorTranscript(t *testing.T) {
+	h, _ := quillSetup(t)
+	d := h.d
+	h.ui(func() {
+		for _, tc := range []struct {
+			pref string
+			role *assistRole
+		}{
+			{"quillAgentCodex", codexQuillRole},
+			{"kmemAgentCodex", codexKmemRole},
+		} {
+			id := tc.role.id + "-cold-test"
+			path := filepath.Join(t.TempDir(), id+".jsonl")
+			if err := os.WriteFile(path, []byte(`{"type":"user","message":{"role":"user","content":"operator history"}}`+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			d.org.Hidden[id] = true
+			if d.org.HiddenRoles == nil {
+				d.org.HiddenRoles = make(map[string]string)
+			}
+			d.org.HiddenRoles[id] = tc.role.id
+			d.infos[id] = transcript.Info{ID: id, Path: path, Cwd: h.proj, Entrypoint: codex.Entrypoint, ModTime: time.Now()}
+			prefs := d.app.Preferences()
+			prefs.SetBool(tc.pref, true)
+			prefs.SetString(tc.role.id+"Session", id)
+		}
+		d.assistantsBoot()
+		for _, role := range []*assistRole{codexQuillRole, codexKmemRole} {
+			a := d.assistByRole(role.id)
+			if a == nil || a.view != nil || a.s == nil || a.s.running() || hiddenRole(a.s) != role.id {
+				t.Fatalf("cold %s was not bound quietly: %+v", role.id, a)
+			}
+			if len(a.s.conv.Items) != 1 || a.s.conv.Items[0].Text != "operator history" {
+				t.Fatalf("cold %s history: %+v", role.id, a.s.conv.Items)
+			}
+		}
+		d.openQuillOperator()
+		if d.assistBoxRole() != roleCodexQuill {
+			t.Fatalf("Quill topic opened %q", d.assistBoxRole())
+		}
+		d.showKmem()
+		if !d.kmemWin.codexShown {
+			t.Fatal("kmem opened with a different backend than its saved selection")
+		}
+	})
+}
 
 func TestCodexAgentSelectorsKeepDraftsSeparate(t *testing.T) {
 	h, _ := quillSetup(t)

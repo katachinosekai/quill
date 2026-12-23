@@ -9,6 +9,11 @@ import (
 	"github.com/katachinosekai/quill/internal/protocol"
 )
 
+type KmemIdentity struct {
+	Thread string
+	Topic  string
+}
+
 // KmemHookStatus contains the specific definitions Quill uses, not the
 // provider's commands, paths, hashes or unrelated hook configuration.
 type KmemHookStatus struct {

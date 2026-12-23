@@ -2078,6 +2078,9 @@ func lastLines(s string, n int) string {
 func (d *desk) send(text string) {
 	d.cmds.hide()
 	s := d.current
+	if strings.TrimSpace(text) != "" && d.blockAttachedEndSend(s) {
+		return
+	}
 	if d.saveQueueEdit(s, d.inputFor(s), text) {
 		return
 	}
@@ -2207,6 +2210,9 @@ func (d *desk) takeOverThen(s *deskSession, t live.Process, text string, after f
 }
 
 func (d *desk) sendTo(s *deskSession, text string) {
+	if d.blockAttachedEndSend(s) {
+		return
+	}
 	if s.agentHandoff != nil || s.restartActive || s.pendingRevision != nil || s.codexUpgrading {
 		d.enqueue(s, text)
 		return
@@ -2226,6 +2232,9 @@ func (d *desk) deliverTurn(s *deskSession, text string, steer bool) bool {
 }
 
 func (d *desk) deliverTurnWithOrigin(s *deskSession, text string, steer, peer bool) bool {
+	if s.stoppingForAttachedEnd() {
+		return false
+	}
 	typed := text
 	cardGo := !peer && s.cardGo // the plan card's own Approve (answerPlanMsg)
 	if !peer {
@@ -2379,7 +2388,7 @@ func (d *desk) chatFor(s *deskSession, items []*chat.Item) {
 
 func (d *desk) sendNow(text string) {
 	s := d.current
-	if s == nil {
+	if s == nil || d.blockAttachedEndSend(s) {
 		return
 	}
 	if s.agentHandoff != nil {

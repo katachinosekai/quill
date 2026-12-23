@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,7 +162,7 @@ type memoryProject struct {
 	Slug  string   // the folder under ~/.claude/projects
 	Cwd   string   // the project folder ("" if unknown)
 	File  string   // .../memory/MEMORY.md
-	Notes []string // linked note files beside it (what kmem imports with it)
+	Notes []string // linked note files within the same memory folder
 	Facts int      // linked notes plus plain bullets
 	Topic string   // default target topic: the project folder's name
 }
@@ -173,11 +174,21 @@ var mdBullet = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+\S`)
 // links): one fact per linked note file that exists beside it, plus one per
 // bullet that links no note.
 func memoryFacts(file string) (notes []string, facts int) {
-	b, err := os.ReadFile(file)
+	dir := filepath.Dir(file)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, 0
 	}
-	dir := filepath.Dir(file)
+	defer root.Close()
+	index := filepath.Base(file)
+	st, err := root.Stat(index)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, 0
+	}
+	b, err := root.ReadFile(index)
+	if err != nil {
+		return nil, 0
+	}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(string(b), "\n") {
 		linked := false
@@ -189,14 +200,15 @@ func memoryFacts(file string) (notes []string, facts int) {
 			if target == "" || strings.Contains(target, "://") || !strings.HasSuffix(strings.ToLower(target), ".md") {
 				continue
 			}
-			p := filepath.Clean(filepath.Join(dir, filepath.FromSlash(target)))
-			if rel, err := filepath.Rel(dir, p); err != nil || strings.HasPrefix(rel, "..") || filepath.Base(p) == "MEMORY.md" {
+			rel := filepath.Clean(filepath.FromSlash(target))
+			if !filepath.IsLocal(rel) || rel == index {
 				continue
 			}
-			if st, err := os.Stat(p); err != nil || st.IsDir() {
+			if st, err := root.Stat(rel); err != nil || !st.Mode().IsRegular() {
 				continue
 			}
 			linked = true
+			p := filepath.Join(dir, rel)
 			if !seen[p] {
 				seen[p] = true
 				notes = append(notes, p)
@@ -305,18 +317,118 @@ func kmemListItems(raw []json.RawMessage) []string {
 // kmemSwitchRecord is switch.json in the backup folder: what the switch
 // changed, so Undo reverts exactly that.
 type kmemSwitchRecord struct {
-	Created          time.Time           `json:"created"`
-	State            string              `json:"state"` // backup, switched, rolled-back, undone
-	Settings         string              `json:"settings"`
-	SettingsExisted  bool                `json:"settingsExisted"`
-	AutoMemoryBefore *bool               `json:"autoMemoryEnabledBefore"` // nil: not set (on)
-	HooksAdded       []string            `json:"hooksAdded,omitempty"`
-	EventsBefore     []string            `json:"eventsBefore,omitempty"`
-	HadHooks         bool                `json:"hadHooks"`
-	MemoryModeBefore string              `json:"memoryModeBefore"`
-	OfferedBefore    bool                `json:"switchOfferedBefore"`
-	Projects         []kmemSwitchProject `json:"projects"`
-	Error            string              `json:"error,omitempty"`
+	Created          time.Time            `json:"created"`
+	State            string               `json:"state"` // backup, switched, rolled-back, undone
+	Settings         string               `json:"settings"`
+	SettingsExisted  bool                 `json:"settingsExisted"`
+	AutoMemoryBefore *bool                `json:"autoMemoryEnabledBefore"` // nil: not set (on)
+	HooksAdded       []string             `json:"hooksAdded,omitempty"`    // legacy manifests
+	Changes          *kmemSettingsChanges `json:"settingsChanges,omitempty"`
+	EventsBefore     []string             `json:"eventsBefore,omitempty"`
+	HadHooks         bool                 `json:"hadHooks"`
+	MemoryModeBefore string               `json:"memoryModeBefore"`
+	OfferedBefore    bool                 `json:"switchOfferedBefore"`
+	Projects         []kmemSwitchProject  `json:"projects"`
+	Error            string               `json:"error,omitempty"`
+}
+
+type kmemSettingsChanges struct {
+	Hooks             []kmemHookChange `json:"hooks,omitempty"`
+	AutoMemoryBefore  json.RawMessage  `json:"autoMemoryBefore,omitempty"`
+	AutoMemoryChanged bool             `json:"autoMemoryChanged,omitempty"`
+}
+
+// One existing hook group updated in place, or a new group with no Before.
+type kmemHookChange struct {
+	Event  string          `json:"event"`
+	Before json.RawMessage `json:"before,omitempty"`
+	After  json.RawMessage `json:"after"`
+}
+
+// mergeSwitchHooks uses the same merge for preview and execution. Capture
+// each group touched by setup's merge, including updates to old stock hooks.
+func mergeSwitchHooks(m map[string]any, wanted map[string]map[string]any) ([]kmemHookChange, error) {
+	hooks, _ := m["hooks"].(map[string]any)
+	var events []string
+	before := make(map[string][]json.RawMessage, len(wanted))
+	for event := range wanted {
+		events = append(events, event)
+		groups, _ := hooks[event].([]any)
+		for _, group := range groups {
+			b, err := json.Marshal(group)
+			if err != nil {
+				return nil, err
+			}
+			before[event] = append(before[event], b)
+		}
+	}
+	if _, changed, err := mergeKmemHookGroups(m, wanted); err != nil || !changed {
+		return nil, err
+	}
+	hooks, _ = m["hooks"].(map[string]any)
+	sort.Strings(events)
+	var changes []kmemHookChange
+	for _, event := range events {
+		groups, _ := hooks[event].([]any)
+		for i, group := range groups {
+			after, err := json.Marshal(group)
+			if err != nil {
+				return nil, err
+			}
+			var previous json.RawMessage
+			if i < len(before[event]) {
+				previous = before[event][i]
+			}
+			if !bytes.Equal(previous, after) {
+				changes = append(changes, kmemHookChange{Event: event, Before: previous, After: after})
+			}
+		}
+	}
+	return changes, nil
+}
+
+func undoSwitchHooks(m map[string]any, changes []kmemHookChange, keep map[string]bool) error {
+	hooks, _ := m["hooks"].(map[string]any)
+	for _, change := range changes {
+		groups, _ := hooks[change.Event].([]any)
+		var after bytes.Buffer
+		if err := json.Compact(&after, change.After); err != nil {
+			return err
+		}
+		match, count := -1, 0
+		for i, group := range groups {
+			b, err := json.Marshal(group)
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(b, after.Bytes()) {
+				match = i
+				count++
+			}
+		}
+		// Leave edited groups and ambiguous duplicates as they are.
+		if count != 1 {
+			continue
+		}
+		if change.Before != nil {
+			var previous any
+			if err := json.Unmarshal(change.Before, &previous); err != nil {
+				return err
+			}
+			groups[match] = previous
+			continue
+		}
+		groups = append(groups[:match], groups[match+1:]...)
+		if len(groups) != 0 || keep[change.Event] {
+			hooks[change.Event] = groups
+		} else {
+			delete(hooks, change.Event)
+		}
+		if len(hooks) == 0 && !keep["hooks"] {
+			delete(m, "hooks")
+		}
+	}
+	return nil
 }
 
 // kmemSwitchResult: what the dialog shows afterwards.
@@ -402,6 +514,10 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
+	return copySwitchFile(in, dst)
+}
+
+func copySwitchFile(in io.Reader, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
@@ -414,6 +530,40 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+func backUpMemoryProject(dst string, project memoryProject) error {
+	dir := filepath.Dir(project.File)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, file := range append([]string{project.File}, project.Notes...) {
+		err := func() error {
+			rel, err := filepath.Rel(dir, file)
+			if err != nil || !filepath.IsLocal(rel) {
+				return errors.New("file is outside the project memory folder")
+			}
+			st, err := root.Stat(rel)
+			if err != nil {
+				return err
+			}
+			if !st.Mode().IsRegular() {
+				return errors.New("memory backup requires a regular file")
+			}
+			in, err := root.Open(rel)
+			if err != nil {
+				return err
+			}
+			defer in.Close()
+			return copySwitchFile(in, filepath.Join(dst, rel))
+		}()
+		if err != nil {
+			return fmt.Errorf("backup of %s: %w", tildePath(file), err)
+		}
+	}
+	return nil
 }
 
 func writeSwitchRecord(dir string, r *kmemSwitchRecord) error {
@@ -461,10 +611,8 @@ func backUpForSwitch(dir string, plan kmemSwitchPlan, rec *kmemSwitchRecord) err
 	}
 	for _, p := range plan.Projects {
 		dst := filepath.Join(dir, "memory", filepath.Base(filepath.Dir(filepath.Dir(p.File))))
-		for _, f := range append([]string{p.File}, p.Notes...) {
-			if err := copyFile(f, filepath.Join(dst, filepath.Base(f))); err != nil {
-				return fmt.Errorf("backup of %s: %w", tildePath(f), err)
-			}
+		if err := backUpMemoryProject(dst, p); err != nil {
+			return err
 		}
 	}
 	if plan.PrefsFile != "" {
@@ -509,18 +657,6 @@ func (d *desk) runKmemSwitch(plan kmemSwitchPlan, prefs fyne.Preferences) kmemSw
 	res.Backup = dir
 	rec := &kmemSwitchRecord{Created: plan.Now, State: "backup", Settings: plan.Settings,
 		MemoryModeBefore: prefs.String(memoryModeKey), OfferedBefore: prefs.Bool(prefKmemSwitchOffered)}
-	if m, err := readSettings(settingsTarget(plan.Settings)); err == nil {
-		if v, ok := m["autoMemoryEnabled"].(bool); ok {
-			rec.AutoMemoryBefore = &v
-		}
-		if hooks, ok := m["hooks"].(map[string]any); ok {
-			rec.HadHooks = true
-			for e := range hooks {
-				rec.EventsBefore = append(rec.EventsBefore, e)
-			}
-			sort.Strings(rec.EventsBefore)
-		}
-	}
 	settingsTouched, prefsTouched := false, false
 	fail := func(err error) kmemSwitchResult {
 		res.Err = err
@@ -554,19 +690,35 @@ func (d *desk) runKmemSwitch(plan kmemSwitchPlan, prefs fyne.Preferences) kmemSw
 			return fail(err)
 		}
 	}
-	settingsTouched = true
 	err = updateSettings(plan.Settings, func(m map[string]any) error {
-		added, _, err := mergeKmemHookGroups(m, plan.Hooks)
+		if hooks, ok := m["hooks"].(map[string]any); ok {
+			rec.HadHooks = true
+			for e := range hooks {
+				rec.EventsBefore = append(rec.EventsBefore, e)
+			}
+			sort.Strings(rec.EventsBefore)
+		}
+		changes, err := mergeSwitchHooks(m, plan.Hooks)
 		if err != nil {
 			return fmt.Errorf("%s %w", tildePath(plan.Settings), err)
 		}
-		rec.HooksAdded = added
+		rec.Changes = &kmemSettingsChanges{Hooks: changes}
+		if before := m["autoMemoryEnabled"]; before != false {
+			rec.Changes.AutoMemoryChanged = true
+			if value, exists := m["autoMemoryEnabled"]; exists {
+				rec.Changes.AutoMemoryBefore, err = json.Marshal(value)
+				if err != nil {
+					return err
+				}
+			}
+		}
 		m["autoMemoryEnabled"] = false
 		return nil
 	})
 	if err != nil {
 		return fail(fmt.Errorf("could not update %s: %w", tildePath(plan.Settings), err))
 	}
+	settingsTouched = true
 	if kmemSwitchAfterSettings != nil {
 		if err := kmemSwitchAfterSettings(); err != nil {
 			return fail(err)
@@ -599,6 +751,23 @@ func undoKmemSwitch(dir string, prefs fyne.Preferences) error {
 		keep[e] = true
 	}
 	err = updateSettings(rec.Settings, func(m map[string]any) error {
+		if changes := rec.Changes; changes != nil {
+			if err := undoSwitchHooks(m, changes.Hooks, keep); err != nil {
+				return err
+			}
+			if changes.AutoMemoryChanged && m["autoMemoryEnabled"] == false {
+				if changes.AutoMemoryBefore == nil {
+					delete(m, "autoMemoryEnabled")
+				} else {
+					var previous any
+					if err := json.Unmarshal(changes.AutoMemoryBefore, &previous); err != nil {
+						return err
+					}
+					m["autoMemoryEnabled"] = previous
+				}
+			}
+			return nil
+		}
 		removeKmemHookGroups(m, rec.HooksAdded, keep)
 		if rec.AutoMemoryBefore == nil {
 			delete(m, "autoMemoryEnabled")

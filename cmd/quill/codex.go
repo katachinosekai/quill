@@ -145,6 +145,18 @@ func (d *desk) openCodexTopic(t topicInfo, cwd string) *deskSession {
 	return s
 }
 
+func (s *deskSession) runningCodexOptions() (codex.Options, bool) {
+	var opts codex.Options
+	if !s.running() {
+		return opts, false
+	}
+	args := s.proc.Options().BridgeArgs
+	if len(args) != 2 || args[0] != "codex-bridge" || json.Unmarshal([]byte(args[1]), &opts) != nil {
+		return opts, false
+	}
+	return opts, true
+}
+
 func (d *desk) codexBridgeNeedsRefresh(s *deskSession) bool {
 	if !s.codex || !s.running() || s.stopping || d.swapping || s.conv.Busy || s.proc.Busy() ||
 		s.pendingRevision != nil || s.inTurn || s.codexWorkers || s.conv.Background() != 0 ||

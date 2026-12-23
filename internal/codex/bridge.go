@@ -288,6 +288,14 @@ func (b *bridge) input(ev *protocol.Event) error {
 			return b.initialize(ev.RequestID)
 		case "kmem_hooks":
 			return b.readKmemHooks(ev.RequestID)
+		case "kmem_identity":
+			if !b.ready || b.opts.KmemTopic == "" || b.threadID == "" {
+				return b.controlReply(ev.RequestID, "Codex kmem thread is not ready")
+			}
+			identity := KmemIdentity{Thread: b.threadID, Topic: b.opts.KmemTopic}
+			return b.toQuill.Encode(json.RawMessage(protocol.ControlResponseLine(ev.RequestID, identity)))
+		case MCPStatus:
+			return b.readMCPStatus(ev)
 		case "interrupt":
 			if !b.ready && len(b.queued) > 0 {
 				b.queued = nil

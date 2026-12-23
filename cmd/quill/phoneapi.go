@@ -44,7 +44,7 @@ type phoneAPI struct {
 	stop    chan struct{}
 
 	tracks         map[string]*itemTrack
-	operatorTracks map[string]*itemTrack
+	operatorTracks map[string]*operatorItemTrack
 	lastSess       map[string]string
 	lastIDs        string
 	lastUse        string

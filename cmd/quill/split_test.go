@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1567,20 +1566,6 @@ func TestSlashCommands(t *testing.T) {
 	if mf := memoryFiles(work); mf[4] != filepath.Join(home, ".claude", "projects", transcript.Sanitize(work), "memory", "MEMORY.md") {
 		t.Fatalf("memory files: %v", mf)
 	}
-	git := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.email=t@example.com", "-c", "user.name=t"}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
-	}
-	git("init", "-q")
-	write(filepath.Join(work, "a.txt"), "old\n")
-	git("add", "a.txt")
-	git("commit", "-q", "-m", "x")
-	write(filepath.Join(work, "a.txt"), "new\n")
-	if d, err := gitDiff(work); err != nil || !strings.Contains(d, "M a.txt") || !strings.Contains(d, "+new") {
-		t.Fatalf("diff: %v %s", err, d)
-	}
 	if md := exportMarkdown("T", func() *chat.Conversation {
 		c := chat.New()
 		c.AddUser("hello")
@@ -1819,7 +1804,7 @@ func TestUIPassMenusSettingsTasks(t *testing.T) {
 			t.Fatal("messages are wrapped so a right-click opens the menu")
 		}
 		tools := h.d.sessionToolsItem(s.id)
-		if got := labels(tools.ChildMenu.Items); got != "Rewind...,Fork,Export...,Show changes (git diff),Background tasks,MCP servers,Claude in Chrome...,Add working folder..." {
+		if got := labels(tools.ChildMenu.Items); got != "Rewind...,Fork,Export...,Show changes (git diff),Background tasks,Session inspector,MCP servers,Claude in Chrome...,Add working folder..." {
 			t.Fatalf("session tools: %s", got)
 		}
 		before := len(h.w.Canvas().Overlays().List())

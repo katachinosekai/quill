@@ -8,6 +8,7 @@ import (
 
 	"github.com/katachinosekai/quill/internal/chat"
 	"github.com/katachinosekai/quill/internal/protocol"
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 type handoffPhase int
@@ -20,15 +21,18 @@ const (
 )
 
 type agentHandoff struct {
-	phase    handoffPhase
-	toCodex  bool
-	model    string
-	target   *assistant
-	activate func()
-	name     string
-	previous string
-	fromItem int
-	restart  bool
+	phase          handoffPhase
+	toCodex        bool
+	model          string
+	target         *assistant
+	activate       func()
+	name           string
+	previous       string
+	fromItem       int
+	restart        bool
+	clear          bool
+	endPlace       *string
+	attachedSource *session.Process
 }
 
 func (d *desk) selectTabAgent(s *deskSession, codex bool) {
@@ -116,7 +120,9 @@ func (d *desk) handoffAgent(s *deskSession, h *agentHandoff) {
 	}
 	s.agentHandoff = h
 	d.cancelQueueEdit(s)
-	if h.restart {
+	if h.clear || h.endPlace != nil {
+		d.notify(s, fmt.Sprintf("Saving kmem handoff %q before finishing this operation.", h.name))
+	} else if h.restart {
 		d.notify(s, fmt.Sprintf("Saving kmem handoff %q before restarting.", h.name))
 	} else {
 		d.notify(s, fmt.Sprintf("Switching agents through kmem handoff %q.", h.name))
@@ -130,6 +136,12 @@ func (d *desk) handoffAgent(s *deskSession, h *agentHandoff) {
 func (d *desk) prepareAgentHandoff(s *deskSession, h *agentHandoff) {
 	h.phase = handoffPreparing
 	go func() {
+		if h.attachedSource != nil {
+			if err := d.checkAttachedHandoffCapabilities(); err != nil {
+				d.do(func() { d.failAgentHandoff(s, h, err) })
+				return
+			}
+		}
 		previous, _ := d.runKmem("kmem", "handoff", "get", h.name)
 		d.do(func() {
 			if s.agentHandoff != h || d.sessions[s.id] != s {
@@ -183,6 +195,10 @@ func (d *desk) agentHandoffResult(s *deskSession, ev *protocol.Event) {
 				d.failAgentHandoff(s, h, errors.New("Codex did not return a handoff brief"))
 				return
 			}
+		}
+		if h.attachedSource != nil {
+			d.verifyAttachedCodexHandoff(s, h, brief)
+			return
 		}
 		go d.verifyAgentHandoff(s, h, brief)
 	}
@@ -251,7 +267,11 @@ func (d *desk) failAgentHandoff(s *deskSession, h *agentHandoff, err error) {
 		return
 	}
 	s.agentHandoff = nil
-	if h.restart {
+	if h.clear {
+		d.notify(s, "Clear cancelled: "+err.Error())
+	} else if h.endPlace != nil {
+		d.notify(s, "End cancelled: "+err.Error())
+	} else if h.restart {
 		d.notify(s, "Session restart cancelled: "+err.Error())
 	} else {
 		d.notify(s, "Agent switch cancelled: "+err.Error())

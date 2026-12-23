@@ -56,7 +56,7 @@ func (d *desk) commandsFor(s *deskSession) []protocol.Command {
 	if s != nil && s.codex {
 		var available []protocol.Command
 		for _, cmd := range localCommands {
-			if supportsCodexCommand(cmd.Name) {
+			if _, inspect := desktopInspectorSection(cmd.Name, ""); inspect || supportsCodexCommand(cmd.Name) {
 				available = append(available, cmd)
 			}
 		}

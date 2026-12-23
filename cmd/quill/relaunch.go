@@ -208,6 +208,12 @@ func (d *desk) topicTitleOf(id string) string {
 }
 
 func (d *desk) clearSession(s *deskSession) {
+	if s.codex {
+		if !d.beginAttachedCodexHandoff(s, &agentHandoff{clear: true}) {
+			d.newCodexSessionIn(s.cwd)
+		}
+		return
+	}
 	if name := d.org.Kmem[s.id]; name != "" && d.kmemAvailable() {
 		d.relaunchViaKmem(s.id, name)
 		return

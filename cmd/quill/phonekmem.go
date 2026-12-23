@@ -349,7 +349,7 @@ func kmemOverviewBody(boot string, data *kmemPanelData, assistant map[string]any
 // change carries only state, waiting, epoch and rev.
 func (a *phoneAPI) kmemAssistSummary(full bool) map[string]any {
 	d := a.d
-	as := d.phoneOperator(kmemRole)
+	as := d.selectedOperator(kmemRole)
 	s := as.s
 	state := assistStateName(as)
 	waiting := assistWaiting(s)
@@ -357,9 +357,8 @@ func (a *phoneAPI) kmemAssistSummary(full bool) map[string]any {
 		waiting = "saveTimeout"
 	}
 	out := map[string]any{"state": state, "waiting": waiting, "epoch": 0, "rev": 0}
-	if t := a.operatorTrack(as); t != nil {
-		out["epoch"], out["rev"] = t.epoch, t.rev
-	}
+	t := a.operatorTrack(as)
+	out["epoch"], out["rev"] = t.epoch, t.rev
 	if !full {
 		return out
 	}
@@ -406,7 +405,7 @@ func (a *phoneAPI) kmemAssistSummary(full bool) map[string]any {
 // kmemAssistTrackID: the assistant's session id while a tracker is kept for
 // it (scan keeps that one hidden tracker; "" when there is no assistant).
 func (a *phoneAPI) kmemAssistTrackID() string {
-	if s := a.d.phoneOperator(kmemRole).s; s != nil {
+	if s := a.d.selectedOperator(kmemRole).s; s != nil {
 		return s.id
 	}
 	return ""

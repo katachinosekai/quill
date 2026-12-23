@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +184,121 @@ func TestMemoryFacts(t *testing.T) {
 	}
 }
 
+func TestKmemSwitchBacksUpNestedNotes(t *testing.T) {
+	root := t.TempDir()
+	index := writeMemory(t, root, "project", "- [first](first/note.md)\n- [second](second/note.md)\n- [outside](../outside.md)\n- [link](escape.md)\n")
+	dir := filepath.Dir(index)
+	for name, content := range map[string]string{"first/note.md": "first", "second/note.md": "second", "../outside.md": "outside"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	escape := filepath.Join(dir, "escape.md")
+	if err := os.Symlink(filepath.Join("..", "outside.md"), escape); err != nil {
+		t.Fatal(err)
+	}
+	notes, _ := memoryFacts(index)
+	if len(notes) != 2 {
+		t.Fatalf("only the nested notes should be selected, got %v", notes)
+	}
+	dst := t.TempDir()
+	plan := kmemSwitchPlan{Settings: filepath.Join(root, "settings.json"), Projects: []memoryProject{{File: index, Notes: notes}}}
+	if err := backUpForSwitch(dst, plan, &kmemSwitchRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"first": "first", "second": "second"} {
+		if data, err := os.ReadFile(filepath.Join(dst, "memory", "project", name, "note.md")); err != nil || string(data) != want {
+			t.Fatalf("backup of %s/note.md = %q, %v", name, data, err)
+		}
+	}
+	for _, path := range []string{escape, filepath.Join(dir, "..", "outside.md")} {
+		if err := backUpMemoryProject(t.TempDir(), memoryProject{File: index, Notes: []string{path}}); err == nil {
+			t.Fatalf("backup accepted %s outside the memory folder", path)
+		}
+	}
+}
+
+func TestKmemSwitchUndoRestoresHookUpgrade(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	bin, guard := "/placeholder/bin/kmem", "/placeholder/bin/kmem-guard"
+	old := kmemHooksForPaths(runtime.GOOS, bin, guard, "python")
+	old["PreToolUse"]["matcher"] = "Bash|Edit"
+	if err := updateSettings(settings, func(m map[string]any) error {
+		m["hooks"] = map[string]any{"PreToolUse": []any{old["PreToolUse"]}, "SessionStart": []any{old["SessionStart"]}}
+		m["autoMemoryEnabled"] = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := readSettings(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := kmemSwitchPlan{Settings: settings, Hooks: kmemHooksForPaths(runtime.GOOS, bin, guard, "python"), BackupRoot: t.TempDir()}
+	prefs := test.NewTempApp(t).Preferences()
+	result := (&desk{}).runKmemSwitch(plan, prefs)
+	if result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	rec, err := readSwitchRecord(result.Backup)
+	if err != nil || rec.Changes == nil || len(rec.Changes.Hooks) != 1 || rec.Changes.Hooks[0].Before == nil {
+		t.Fatalf("switch should record the guard matcher upgrade: %+v, %v", rec, err)
+	}
+	migrated, err := readSettings(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes, err := mergeSwitchHooks(migrated, plan.Hooks); err != nil || len(changes) != 0 {
+		t.Fatalf("already updated hooks should stay in place: %v, %v", changes, err)
+	}
+	if err := updateSettings(settings, func(m map[string]any) error {
+		hooks := m["hooks"].(map[string]any)
+		start := hooks["SessionStart"].([]any)[0].(map[string]any)
+		start["matcher"] = "resume"
+		m["autoMemoryEnabled"] = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := undoKmemSwitch(result.Backup, prefs); err != nil {
+		t.Fatal(err)
+	}
+	after, err := readSettings(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks := after["hooks"].(map[string]any)
+	if !reflect.DeepEqual(hooks["PreToolUse"], before["hooks"].(map[string]any)["PreToolUse"]) {
+		t.Fatalf("Undo did not restore the original guard command and matcher: %v", hooks["PreToolUse"])
+	}
+	start := hooks["SessionStart"].([]any)[0].(map[string]any)
+	if start["matcher"] != "resume" || !hasHookCommand([]any{start}, "kmem brief") || after["autoMemoryEnabled"] != true {
+		t.Fatalf("Undo overwrote settings edited after the switch: %v", after)
+	}
+}
+
+func TestKmemSwitchUndoReadsLegacyManifest(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "claude-settings.json")
+	if err := os.WriteFile(settings, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"command":"/example/kmem brief"}]}]},"autoMemoryEnabled":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, kmemSwitchManifest), []byte(`{"state":"switched","settings":`+strconv.Quote(settings)+`,"hooksAdded":["SessionStart"],"autoMemoryEnabledBefore":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := undoKmemSwitch(dir, test.NewTempApp(t).Preferences()); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readSettings(settings)
+	if err != nil || m["hooks"] != nil || m["autoMemoryEnabled"] != true {
+		t.Fatalf("legacy Undo left unexpected settings: %v, %v", m, err)
+	}
+}
+
 func TestKmemHookMergeKeepsOtherHooks(t *testing.T) {
 	var m map[string]any
 	json.Unmarshal([]byte(userSettings), &m)
@@ -302,7 +419,7 @@ func TestKmemSwitchFlow(t *testing.T) {
 		for _, want := range []string{
 			// 2 linked notes + 3 bullets that link no note (plain, web link, missing note)
 			tildePath(h.proj) + " — 5 facts", "1 fact (",
-			"add hook PreToolUse", "add hook SessionStart",
+			"Add PreToolUse hook", "Add SessionStart hook",
 			"turn Claude Code's auto memory off", "Claude's auto memory → kmem", "Running sessions keep going unchanged",
 			"kmem-switch-backup-",
 		} {
@@ -357,7 +474,7 @@ func TestKmemSwitchFlow(t *testing.T) {
 		}
 	}
 	rec, err := readSwitchRecord(res.Backup)
-	if err != nil || rec.State != "switched" || rec.AutoMemoryBefore != nil || strings.Join(rec.HooksAdded, ",") != "PreToolUse,SessionStart" {
+	if err != nil || rec.State != "switched" || rec.Changes == nil || !rec.Changes.AutoMemoryChanged || rec.Changes.AutoMemoryBefore != nil || len(rec.Changes.Hooks) != 2 {
 		t.Fatalf("switch.json %+v %v", rec, err)
 	}
 	if b, _ := os.ReadFile(projFile); string(b) != sampleMemory {
@@ -409,6 +526,10 @@ func TestKmemSwitchFlow(t *testing.T) {
 	})
 	updateSettings(filepath.Join(home, ".claude", "settings.json"), func(m map[string]any) error {
 		m["theme"] = "placeholder-later"
+		hooks := m["hooks"].(map[string]any)
+		hooks["SessionStart"] = append(hooks["SessionStart"].([]any), map[string]any{
+			"hooks": []any{map[string]any{"type": "command", "command": "other/kmem brief --later"}},
+		})
 		return nil
 	})
 	if err := undoKmemSwitch(res.Backup, h.d.app.Preferences()); err != nil {
@@ -416,7 +537,8 @@ func TestKmemSwitchFlow(t *testing.T) {
 	}
 	m, _ = readSettings(filepath.Join(home, ".claude", "settings.json"))
 	hooks = m["hooks"].(map[string]any)
-	if hasHookCommand(hooks["PreToolUse"].([]any), "kmem-guard") || hooks["SessionStart"] != nil || !hasHookCommand(hooks["PreToolUse"].([]any), "own-guard") || hooks["Stop"] == nil {
+	start := hooks["SessionStart"].([]any)
+	if hasHookCommand(hooks["PreToolUse"].([]any), "kmem-guard") || len(start) != 1 || !hasHookCommand(start, "other/kmem brief --later") || !hasHookCommand(hooks["PreToolUse"].([]any), "own-guard") || hooks["Stop"] == nil {
 		t.Fatalf("undo removes only the switch's hooks: %v", hooks)
 	}
 	if _, set := m["autoMemoryEnabled"]; set || !autoMemoryOn() || m["theme"] != "placeholder-later" {

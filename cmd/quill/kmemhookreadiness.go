@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ func (p *kmemPanel) readHookReadiness(s *deskSession, proc *session.Process, top
 	if err == nil {
 		err = json.Unmarshal(raw, &status)
 	}
-	if err == nil && status.Guard == "ready" && stage != "" && stage == topic {
+	if err == nil && hooksReadyForGuardProbe(status) && stage != "" && stage == topic {
 		scope = p.d.readGuardScope(stage, status.Thread)
 	}
 	p.d.do(func() {
@@ -105,7 +106,7 @@ func (p *kmemPanel) readHookReadiness(s *deskSession, proc *session.Process, top
 			p.hookStatus = "Codex hook status is unavailable in this session."
 		} else {
 			p.hookStatus = hookReadinessText(status)
-			if stage == topic && status.Guard == "ready" && scope == nil {
+			if stage == topic && hooksReadyForGuardProbe(status) && scope == nil {
 				p.hookStatus += " Waiting for per-session evidence from staged kmem."
 			}
 		}
@@ -130,8 +131,16 @@ func hookReadinessText(status codex.KmemHookStatus) string {
 	return text
 }
 
+func hooksReadyForGuardProbe(status codex.KmemHookStatus) bool {
+	return status.Guard == "ready" && status.Lock == "ready" && status.Brief == "ready"
+}
+
 func (d *desk) readGuardScope(stage, thread string) *kmemGuardScope {
 	if !validKmemName(stage) || !sessionIDRe.MatchString(thread) {
+		return nil
+	}
+	var capabilities struct{ Features []string }
+	if !d.kmemJSON(&capabilities, "--as", stage, "version") || !slices.Contains(capabilities.Features, "rollout-session-guard") {
 		return nil
 	}
 	var r kmemHookRollout

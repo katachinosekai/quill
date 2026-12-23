@@ -268,7 +268,7 @@ func (d *desk) kmemAssistChat(a *kmemAssist) fyne.CanvasObject {
 	}
 	a.input.onHistory = func(k *fyne.KeyEvent) bool { return d.historyKey(a.input, a.s, k) }
 	a.input.onSendNow = func(text string) {
-		if !d.saveQueueEdit(a.s, a.input, text) && !d.reviseApproval(a.s, a.input, text) {
+		if !d.blockAttachedEndSend(a.s) && !d.saveQueueEdit(a.s, a.input, text) && !d.reviseApproval(a.s, a.input, text) {
 			d.kmemAssistSend(text)
 		}
 	}
@@ -405,7 +405,7 @@ func (d *desk) kmemAssistPrefill(text string) {
 func (d *desk) kmemAssistSend(text string) {
 	a := d.assist()
 	s := a.s
-	if d.saveQueueEdit(s, a.input, text) {
+	if strings.TrimSpace(text) != "" && d.blockAttachedEndSend(s) || d.saveQueueEdit(s, a.input, text) {
 		return
 	}
 	if s == nil || strings.TrimSpace(text) == "" || pendingRevisionMatches(s, text) ||

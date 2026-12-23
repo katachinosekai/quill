@@ -16,7 +16,7 @@ func (d *desk) rememberTabTopic(slug string) {
 func (d *desk) tabTopicCandidate(id string) string {
 	slug := d.org.Kmem[id]
 	if !validKmemName(slug) || slug == "kmem" || slug == "codex-"+id || isCodexAssistant(slug) ||
-		slug == quillOpName && d.quillOpOn() {
+		slug == quillOpName && d.quillWindowOwnsTopic() {
 		return ""
 	}
 	return slug

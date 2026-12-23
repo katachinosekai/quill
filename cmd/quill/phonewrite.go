@@ -59,7 +59,8 @@ type writeBody struct {
 	Old           bool    `json:"old"`
 	FromHandoff   bool    `json:"fromHandoff"`
 	// Change: POST /phone/quill/settings/undo, the number of a Changes entry.
-	Change *int `json:"change"`
+	Change        *int `json:"change"`
+	OperatorEpoch *int `json:"operatorEpoch"`
 }
 
 func (a *phoneAPI) write(w http.ResponseWriter, r *http.Request, path string, parts []string) {
@@ -173,6 +174,9 @@ func (a *phoneAPI) send(s *deskSession, text string) (map[string]any, *apiErr) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, badReq("text is empty")
+	}
+	if s.stoppingForAttachedEnd() {
+		return nil, &apiErr{http.StatusConflict, "blocked", attachedEndSendBlocked}
 	}
 	if deviceCommandBlocked(text) {
 		return nil, &apiErr{http.StatusConflict, "blocked", "this command opens a desktop window or changes desktop settings; run it on Quill Desktop"}

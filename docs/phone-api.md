@@ -582,6 +582,8 @@ As `GET /phone/session/{id}/items` (same query: `limit`, `epoch`/`since`, `befor
 
 `op`: `send {text}`, `answer {requestId, action, ...}` (the plan and question cards, as `/phone/session/{id}/answer`; plan-first rules apply unchanged), `interrupt`, `queue/delete`, `queue/send-now`, `start`, `stop`, `restart`. The answer has the session route's fields plus `operator`. `409 stale` when the state doesn't offer the op (`start` while it runs, `send` while off), `409 not_running` for a chat op before it started, `409 blocked` for commands that are desktop-only. A message sent here counts as started by the user. `stop` runs the operator's end-of-session check, as Quill Desktop's Stop does.
 
+For both operator panels, send the displayed items response's `epoch` as `operatorEpoch` on action POSTs under `/phone/quill/operator/` and `/phone/kmem/assistant/`. The panel epoch changes when Desktop selects another backend or the conversation changes. On an epoch mismatch, Desktop returns `409 stale` before performing the action. Refresh the panel so the user can review the current conversation. Older clients can omit the field.
+
 ### GET /phone/quill/settings/changes
 
 `{"v": 1, "changes": [...]}`: the settings change log, newest first, at most 50 (also under `changes` in `GET /phone/quill`). Entry: `{"n": 3, "id": "animateSpeed", "label": "Text animation speed", "old": "normal", "new": "fast", "timeMs": ..., "why": "the user's request", "by": "operator", "undone": false, "canUndo": true}`. `canUndo` is true while the change is not undone and the setting still has the value it set.

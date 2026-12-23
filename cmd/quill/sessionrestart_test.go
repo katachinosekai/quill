@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,12 +10,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/katachinosekai/quill/internal/codex"
 	"github.com/katachinosekai/quill/internal/session"
 )
 
 func TestSessionRestartKeepsTabTranscriptAndDraft(t *testing.T) {
-	for _, codex := range []bool{false, true} {
-		t.Run(fmt.Sprintf("codex=%t", codex), func(t *testing.T) {
+	for _, useCodex := range []bool{false, true} {
+		t.Run(fmt.Sprintf("codex=%t", useCodex), func(t *testing.T) {
 			h := newHarness(t)
 			d := h.d
 			self, err := os.Executable()
@@ -27,14 +29,28 @@ func TestSessionRestartKeepsTabTranscriptAndDraft(t *testing.T) {
 			d.cfg.CodexRoot = filepath.Join(t.TempDir(), "codex")
 			d.kmemOff = false
 			var saved atomic.Bool
+			var expectedActor, tabID string
+			var nativeThread atomic.Value
 			d.kmemRun = func(_ string, args ...string) (string, error) {
 				switch {
-				case len(args) >= 3 && args[0] == "handoff" && args[1] == "get":
-					if saved.Load() {
-						return "Fresh fixture handoff", nil
-					}
+				case strings.Join(args, " ") == "version --json":
+					return `{"api":1,"kmem":"1.15.6","features":["end-check","scoped-task-bookkeeping","handoff-checkpoint"]}`, nil
+				case len(args) == 3 && strings.Join(args, " ") == "handoff get continuation":
 					return "Previous handoff", nil
-				case len(args) == 7 && args[1] == "continuation" && args[2] == "handoff" && args[3] == "save" && args[5] == "--state":
+				case len(args) == 4 && strings.Join(args, " ") == "handoff get continuation --json" && saved.Load():
+					return `{"api":1,"name":"continuation","text":"Fresh fixture handoff","snapshot":{"states":["Older state","Session checkpoint: Goal: finish the current work. Next: verify the result."]}}`, nil
+				case len(args) >= 6 && args[2] == "end-check" && args[3] == "--session":
+					if args[5] == "" || args[4] == tabID || args[1] != "continuation" && args[1] != expectedActor {
+						return "", fmt.Errorf("unexpected end check %q", args)
+					}
+					if args[1] == "continuation" {
+						nativeThread.Store(args[4])
+					} else if nativeThread.Load() != args[4] {
+						return "", errors.New("scoped claims checked a different native thread")
+					}
+					b, _ := json.Marshal(endCheckResult{API: kmemAPI, Name: args[1], Session: args[4], OK: true})
+					return string(b), nil
+				case len(args) == 7 && args[1] == "continuation" && args[2] == "handoff" && args[3] == "checkpoint" && args[5] == "--":
 					if strings.Contains(args[6], "verify the result") {
 						saved.Store(true)
 						return "saved", nil
@@ -42,10 +58,12 @@ func TestSessionRestartKeepsTabTranscriptAndDraft(t *testing.T) {
 				}
 				return "", errors.New("unexpected kmem call")
 			}
+			d.kmemVer.reset()
 			var s *deskSession
 			var old *session.Process
 			h.ui(func() {
-				s = d.addSessionWithBackend(h.proj, "default", "default", true, codex)
+				s = d.addSessionWithBackend(h.proj, "default", "default", true, useCodex)
+				tabID, expectedActor = s.id, codex.KmemTaskActor(s.id)
 				d.org.Kmem[s.id] = "continuation"
 				d.sendTo(s, "Keep this conversation")
 			})
@@ -55,7 +73,7 @@ func TestSessionRestartKeepsTabTranscriptAndDraft(t *testing.T) {
 			h.ui(func() {
 				old = s.proc
 				d.input.SetText("Unsent draft")
-				if codex {
+				if useCodex {
 					reply := d.requestSessionRestart(s, sessionRestartRequest{})
 					if !strings.Contains(reply.Error, "--from-handoff") {
 						t.Fatalf("restart without handoff consent: %+v", reply)
@@ -67,10 +85,10 @@ func TestSessionRestartKeepsTabTranscriptAndDraft(t *testing.T) {
 				}
 			})
 			h.eventually("replacement process started", func() bool {
-				return s.running() && s.proc != old && (!codex || strings.Contains(lastUser(s), "Fresh fixture handoff"))
+				return s.running() && s.proc != old && (!useCodex || strings.Contains(lastUser(s), "Fresh fixture handoff"))
 			})
 			h.ui(func() {
-				if !old.Exited() || d.current != s || len(d.tabs) != 1 || d.tabs[0] != s.id || s.codex != codex {
+				if !old.Exited() || d.current != s || len(d.tabs) != 1 || d.tabs[0] != s.id || s.codex != useCodex {
 					t.Fatal("restart changed the tab or backend, or left the old process running")
 				}
 				if d.input.Text != "Unsent draft" || d.org.Kmem[s.id] != "continuation" {

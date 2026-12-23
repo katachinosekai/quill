@@ -236,7 +236,22 @@ func (d *desk) sessionMenuItems(id string) []*fyne.MenuItem {
 	}
 	if d.isCodexSession(id) {
 		return append(items,
-			fyne.NewMenuItem("End session", func() { d.closeTab(id); d.endWithSave(id, d.endPlace()) }),
+			fyne.NewMenuItem("Session inspector", func() {
+				if s := d.session(id); s != nil {
+					d.showSessionInspector(s, 0, false)
+				}
+			}),
+			fyne.NewMenuItem("Show changes (git diff)", func() {
+				if s := d.session(id); s != nil {
+					d.cmdDiff(s)
+				}
+			}),
+			fyne.NewMenuItem("End session", func() {
+				if attachedCodexSource(d.sessions[id]) == nil {
+					d.closeTab(id)
+				}
+				d.endWithSave(id, d.endPlace())
+			}),
 			fyne.NewMenuItem("Remove from Quill...", func() { d.askDelete(id) }),
 		)
 	}

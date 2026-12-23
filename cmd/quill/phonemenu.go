@@ -118,9 +118,11 @@ func (a *phoneAPI) menuAction(s *deskSession, action string, in writeBody) (map[
 		d.refreshSidebar()
 		return a.sessionOut(id), nil
 	case "end":
-		d.closeTab(id)
+		if attachedCodexSource(s) == nil {
+			d.closeTab(id)
+		}
 		d.endWithSave(id, d.endPlace())
-		return map[string]any{"saving": s.kmemSave != nil}, nil
+		return map[string]any{"saving": s.kmemSave != nil || s.agentHandoff != nil && s.agentHandoff.endPlace != nil}, nil
 	case "delete":
 		if s.terminal != nil && !s.running() {
 			return nil, &apiErr{http.StatusConflict, "blocked", "the session is open in a terminal; end it there first"}

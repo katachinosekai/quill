@@ -240,6 +240,9 @@ func (d *desk) newPane() *pane {
 const emptyPaneText = "Drag and drop a session"
 
 func (d *desk) sendFromPane(p *pane, text string) {
+	if strings.TrimSpace(text) != "" && d.blockAttachedEndSend(p.view.s) {
+		return
+	}
 	if d.saveQueueEdit(p.view.s, p.input, text) {
 		return
 	}
@@ -769,6 +772,9 @@ func (d *desk) autoSplitSync() {
 
 func (d *desk) sendNowFromPane(p *pane, text string) {
 	if p.view.s == nil || strings.TrimSpace(text) == "" && len(p.view.s.queue) == 0 {
+		return
+	}
+	if d.blockAttachedEndSend(p.view.s) {
 		return
 	}
 	d.focusPane(p)

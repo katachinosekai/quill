@@ -42,7 +42,15 @@ func TestPhoneOperatorSelectedBackend(t *testing.T) {
 				t.Fatalf("Claude items: %d %v", code, before)
 			}
 			h.ui(func() { h.d.app.Preferences().SetBool(tc.pref, true) })
-			code, result, _ := p.a.do("POST", tc.command+"start", tc.name+"-fixture-start", map[string]any{})
+			code, off, _ := p.a.do("GET", tc.items, "", nil)
+			if code != 200 || off["epoch"] == before["epoch"] {
+				t.Fatalf("selected backend without a session: %d %v", code, off)
+			}
+			code, result, _ := p.a.do("POST", tc.command+"start", tc.name+"-stale-start", map[string]any{"operatorEpoch": before["epoch"]})
+			if code != 409 || errCode(result) != "stale" {
+				t.Fatalf("stale start: %d %v", code, result)
+			}
+			code, result, _ = p.a.do("POST", tc.command+"start", tc.name+"-fixture-start", map[string]any{"operatorEpoch": off["epoch"]})
 			if code != 200 {
 				t.Fatalf("Codex start: %d %v", code, result)
 			}
@@ -54,7 +62,7 @@ func TestPhoneOperatorSelectedBackend(t *testing.T) {
 			code, after, _ := p.a.do("GET", tc.items+query, "", nil)
 			model, _ := after[tc.key].(map[string]any)
 			if code != 200 || after["reset"] != true || after["epoch"] == before["epoch"] ||
-				model["epoch"] != after["epoch"] || model["state"] != "live" || !hasAction(model, "send") ||
+				after["epoch"] == off["epoch"] || model["epoch"] != after["epoch"] || model["state"] != "live" || !hasAction(model, "send") ||
 				hasAction(model, "stop") || strings.Contains(fmt.Sprint(after["items"]), "fixture Claude history") {
 				t.Fatalf("Codex items after backend switch: %d %v", code, after)
 			}
@@ -69,10 +77,22 @@ func TestPhoneOperatorSelectedBackend(t *testing.T) {
 			}
 			h.ui(func() {
 				h.d.app.Preferences().SetBool(tc.pref, false)
+				original.queue = []string{"same queued text"}
 				for _, it := range original.conv.Items {
 					if it.Text == text {
 						t.Fatal("phone message also reached the other backend")
 					}
+				}
+			})
+			code, result, _ = p.a.do("POST", tc.command+"queue/delete", tc.name+"-stale-queue", map[string]any{
+				"operatorEpoch": after["epoch"], "index": 0, "text": "same queued text",
+			})
+			if code != 409 || errCode(result) != "stale" {
+				t.Fatalf("stale queue action: %d %v", code, result)
+			}
+			h.ui(func() {
+				if len(original.queue) != 1 {
+					t.Fatal("stale action touched the selected operator's queue")
 				}
 			})
 		})

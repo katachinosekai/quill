@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 
@@ -24,39 +25,51 @@ import (
 // Claude session id is not sent; a new session shows as a new epoch).
 const kmemAssistPhoneID = "kmem-assistant"
 
-// phoneOperator resolves the assistant selected in the Desktop operator window.
-func (d *desk) phoneOperator(role *assistRole) *assistant {
-	switch role {
-	case quillRole:
-		if d.app.Preferences().Bool("quillAgentCodex") {
-			role = codexQuillRole
-		}
-	case kmemRole:
-		if d.app.Preferences().Bool("kmemAgentCodex") {
-			role = codexKmemRole
-		}
-	}
-	return d.assistFor(role)
+type operatorItemTrack struct {
+	items   *itemTrack
+	role    string
+	session *deskSession
 }
 
-// operatorTrack keeps one epoch sequence per phone panel as its backend or
-// session changes. A new conversation resets the tracker even within one second.
+// operatorTrack keeps one epoch sequence per panel, including while it is off.
 func (a *phoneAPI) operatorTrack(as *assistant) *itemTrack {
-	if as.s == nil {
-		return nil
-	}
 	role := operatorButtonRole(as.role.id)
 	if a.operatorTracks == nil {
-		a.operatorTracks = make(map[string]*itemTrack)
+		a.operatorTracks = make(map[string]*operatorItemTrack)
 	}
-	t := a.operatorTracks[role]
-	if t == nil {
-		t = newItemTrack(trackClock())
-		a.operatorTracks[role] = t
+	p := a.operatorTracks[role]
+	if p == nil {
+		t := newItemTrack(trackClock())
+		// A second Desktop process can start in the same clock tick.
+		t.epoch = rand.IntN(1 << 30)
+		p = &operatorItemTrack{items: t}
+		a.operatorTracks[role] = p
 	}
-	t.update(as.s)
-	a.tracks[as.s.id] = t
+	t := p.items
+	if p.role != as.role.id || p.session != as.s {
+		if p.session != nil {
+			delete(a.tracks, p.session.id)
+		}
+		p.role, p.session = as.role.id, as.s
+		var conv *chat.Conversation
+		if as.s != nil {
+			conv = as.s.conv
+		}
+		t.reset(conv)
+		t.rev++
+	}
+	if as.s != nil {
+		t.update(as.s)
+		a.tracks[as.s.id] = t
+	}
 	return t
+}
+
+func (a *phoneAPI) checkOperatorEpoch(as *assistant, in writeBody) *apiErr {
+	if in.OperatorEpoch != nil && *in.OperatorEpoch != a.operatorTrack(as).epoch {
+		return stale("the operator changed; refresh its panel before trying again")
+	}
+	return nil
 }
 
 func (d *desk) phoneCodexOperatorActions(as *assistant) []string {
@@ -119,7 +132,7 @@ func (d *desk) kmemAssistQuestion(a *kmemAssist) map[string]any {
 // kmemAssistItems serves GET /phone/kmem/assistant/items: the same query and
 // item JSON as /phone/session/{id}/items, plus the assistant's state.
 func (a *phoneAPI) kmemAssistItems(w http.ResponseWriter, r *http.Request) {
-	a.assistItems(w, r, kmemAssistPhoneID, "assistant", func() *assistant { return a.d.phoneOperator(kmemRole) },
+	a.assistItems(w, r, kmemAssistPhoneID, "assistant", func() *assistant { return a.d.selectedOperator(kmemRole) },
 		func() map[string]any { return a.kmemAssistSummary(true) })
 }
 
@@ -132,11 +145,12 @@ func (a *phoneAPI) assistItems(w http.ResponseWriter, r *http.Request, id, key s
 	}
 	var body map[string]any
 	a.ui(func() {
-		if operator := as(); operator.s != nil {
-			a.operatorTrack(operator)
+		operator := as()
+		t := a.operatorTrack(operator)
+		if operator.s != nil {
 			body = a.itemsBody(operator.s, id, iq)
 		} else {
-			body = map[string]any{"v": 1, "id": id, "epoch": 0, "rev": 0, "reset": iq.hasEpoch && iq.epoch != 0,
+			body = map[string]any{"v": 1, "id": id, "epoch": t.epoch, "rev": t.rev, "reset": iq.hasEpoch && iq.epoch != t.epoch,
 				"hasMore": false, "items": []map[string]any{}, "queue": []map[string]any{}}
 		}
 		body[key] = summary()
@@ -265,7 +279,10 @@ func (a *phoneAPI) assistSessionWrite(as *assistant, what, op string, in writeBo
 // kmemAssistDo runs one assistant write (UI thread).
 func (a *phoneAPI) kmemAssistDo(op string, in writeBody) (map[string]any, *apiErr) {
 	d := a.d
-	as := d.phoneOperator(kmemRole)
+	as := d.selectedOperator(kmemRole)
+	if fail := a.checkOperatorEpoch(as, in); fail != nil {
+		return nil, fail
+	}
 	can := d.kmemAssistActions(as)
 	offered := func(action string) *apiErr {
 		if !slices.Contains(can, action) {

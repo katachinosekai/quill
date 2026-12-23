@@ -137,6 +137,9 @@ func (d *desk) cancelPendingEnd(s *deskSession) {
 func (d *desk) endWithSave(id, place string) {
 	d.autoOffForEnd(id) // at once, not at process exit (autoapprove.go)
 	s := d.sessions[id]
+	if d.beginAttachedCodexHandoff(s, &agentHandoff{endPlace: &place}) {
+		return
+	}
 	if s != nil && !s.codex && s.running() && !trivialSession(s) && d.endCheckFor(s) {
 		d.endTopic(id, place)
 		return
@@ -171,7 +174,9 @@ func (d *desk) endWithHandoff(id, place string) {
 func (d *desk) placeSession(id, place string) {
 	s := d.sessions[id]
 	if (place == placeInactive || place == placeArchive) && s != nil && s.running() {
-		d.closeTab(id)
+		if attachedCodexSource(s) == nil {
+			d.closeTab(id)
+		}
 		d.endWithSave(id, place)
 		return
 	}

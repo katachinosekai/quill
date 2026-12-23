@@ -74,14 +74,13 @@ func (d *desk) quillOpActions(a *assistant) []string {
 // change carries only state, waiting, epoch and rev.
 func (a *phoneAPI) quillOpSummary(full bool) map[string]any {
 	d := a.d
-	as := d.phoneOperator(quillRole)
+	as := d.selectedOperator(quillRole)
 	s := as.s
 	state := assistStateName(as)
 	waiting := assistWaiting(s)
 	out := map[string]any{"state": state, "waiting": waiting, "epoch": 0, "rev": 0}
-	if t := a.operatorTrack(as); t != nil {
-		out["epoch"], out["rev"] = t.epoch, t.rev
-	}
+	t := a.operatorTrack(as)
+	out["epoch"], out["rev"] = t.epoch, t.rev
 	if !full {
 		return out
 	}
@@ -195,7 +194,7 @@ func (a *phoneAPI) quillChange() map[string]any {
 
 // quillOpTrackID: the operator's session id while a tracker is kept for it.
 func (a *phoneAPI) quillOpTrackID() string {
-	if s := a.d.phoneOperator(quillRole).s; s != nil {
+	if s := a.d.selectedOperator(quillRole).s; s != nil {
 		return s.id
 	}
 	return ""
@@ -216,7 +215,7 @@ func (a *phoneAPI) quillRoute(w http.ResponseWriter, r *http.Request, path strin
 		})
 		folders.WriteJSON(w, http.StatusOK, body)
 	case "quill/operator/items":
-		a.assistItems(w, r, quillOpPhoneID, "operator", func() *assistant { return a.d.phoneOperator(quillRole) },
+		a.assistItems(w, r, quillOpPhoneID, "operator", func() *assistant { return a.d.selectedOperator(quillRole) },
 			func() map[string]any { return a.quillOpSummary(true) })
 	case "quill/settings/changes":
 		var list []apiSettingChange
@@ -264,7 +263,7 @@ func (a *phoneAPI) quillUndo(_ string, in writeBody) (map[string]any, *apiErr) {
 		return nil, badReq("change is the number of an entry of the Changes list")
 	}
 	d := a.d
-	c, err := d.undoSettingChange(d.phoneOperator(quillRole).s, *in.Change)
+	c, err := d.undoSettingChange(d.selectedOperator(quillRole).s, *in.Change)
 	if err != nil {
 		if strings.Contains(err.Error(), "no change ") {
 			return nil, notFound(err.Error())
@@ -277,7 +276,10 @@ func (a *phoneAPI) quillUndo(_ string, in writeBody) (map[string]any, *apiErr) {
 // quillOpDo runs one operator write (UI thread).
 func (a *phoneAPI) quillOpDo(op string, in writeBody) (map[string]any, *apiErr) {
 	d := a.d
-	as := d.phoneOperator(quillRole)
+	as := d.selectedOperator(quillRole)
+	if fail := a.checkOperatorEpoch(as, in); fail != nil {
+		return nil, fail
+	}
 	can := d.quillOpActions(as)
 	offered := func(action string) *apiErr {
 		if !slices.Contains(can, action) {

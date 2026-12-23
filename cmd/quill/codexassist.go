@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/katachinosekai/quill/internal/chat"
+	"github.com/katachinosekai/quill/internal/transcript"
 )
 
 const (
@@ -26,6 +27,21 @@ var (
 
 func isCodexAssistant(role string) bool {
 	return role == roleCodexQuill || role == roleCodexKmem
+}
+
+// selectedOperator resolves the assistant selected in the Desktop operator window.
+func (d *desk) selectedOperator(role *assistRole) *assistant {
+	switch role {
+	case quillRole:
+		if d.app.Preferences().Bool("quillAgentCodex") {
+			role = codexQuillRole
+		}
+	case kmemRole:
+		if d.app.Preferences().Bool("kmemAgentCodex") {
+			role = codexKmemRole
+		}
+	}
+	return d.assistFor(role)
 }
 
 func (d *desk) codexAssistant(role *assistRole) *assistant {
@@ -54,14 +70,34 @@ func (d *desk) codexAssistant(role *assistRole) *assistant {
 	return a
 }
 
-// bindSavedCodexAssistant redraws an existing operator once its session is restored.
+// bindSavedCodexAssistant restores the selected operator's conversation before
+// its panel is opened. Starting the provider is still an explicit action.
 func (d *desk) bindSavedCodexAssistant(a *assistant) {
-	if a.view == nil {
+	id := d.app.Preferences().String(a.role.id + "Session")
+	if id == "" || a.s != nil && a.s.id != id || d.hiddenRoleOf(id, "") != a.role.id {
 		return
 	}
-	id := d.app.Preferences().String(a.role.id + "Session")
-	if s := d.sessions[id]; s != nil && s.codex && hiddenRole(s) == a.role.id && (a.s == nil || a.s == s) {
+	s := d.session(id)
+	if s == nil || !s.codex {
+		return
+	}
+	if !s.loaded && !s.running() {
+		info, ok := d.infos[id]
+		if !ok {
+			return
+		}
+		conv, err := transcript.Load(info.Path)
+		if err != nil || conv == nil {
+			return
+		}
+		s.conv, s.loaded, s.loadedMod = conv, true, info.ModTime
+		d.noteWindow(s)
+	}
+	s.hidden, s.role = true, a.role.id
+	if a.s == nil {
 		a.s, a.state = s, asLive
+	}
+	if a.view != nil {
 		a.view.show(s)
 		d.syncReasoningControl(a.reasoning, s)
 	}

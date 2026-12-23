@@ -1268,7 +1268,7 @@ func (d *desk) attachAssistBox(r *assistRole, title, placeholder string) *assist
 	c.input.onEscape = d.assistBoxEscape
 	c.input.onFocus = d.syncBoxOutline
 	c.input.onSendNow = func(t string) {
-		if d.saveQueueEdit(a.s, c.input, t) || d.reviseApproval(a.s, c.input, t) {
+		if d.blockAttachedEndSend(a.s) || d.saveQueueEdit(a.s, c.input, t) || d.reviseApproval(a.s, c.input, t) {
 			return
 		}
 		if s := a.s; s != nil && s.running() {
@@ -1361,7 +1361,7 @@ func (d *desk) attachAssistBox(r *assistRole, title, placeholder string) *assist
 
 // assistBoxSend sends the box's message to the role's started session.
 func (d *desk) assistBoxSend(c *assistChat, text string) {
-	if d.saveQueueEdit(c.a.s, c.input, text) {
+	if strings.TrimSpace(text) != "" && d.blockAttachedEndSend(c.a.s) || d.saveQueueEdit(c.a.s, c.input, text) {
 		return
 	}
 	if strings.TrimSpace(text) == "" || pendingRevisionMatches(c.a.s, text) {

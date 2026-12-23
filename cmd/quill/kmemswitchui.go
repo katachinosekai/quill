@@ -29,8 +29,7 @@ type kmemSwitchView struct {
 	ticks    []*widget.Check
 	topics   []*widget.Entry
 	hooks    map[string]map[string]any
-	newHooks []string // events the switch adds a hook to
-	backup   string   // where the backup goes (preview) or went (result)
+	backup   string // where the backup goes (preview) or went (result)
 	status   *widget.Label
 	result   *kmemSwitchResult
 }
@@ -92,10 +91,14 @@ func (d *desk) fillKmemSwitch(v *kmemSwitchView, c kmemSwitchCheck, projects []m
 	v.hooks = kmemSwitchHooks(c)
 	m, err := readSettings(settingsTarget(settings))
 	if errors.Is(err, os.ErrNotExist) {
-		m, err = map[string]any{}, nil
+		err = nil
 	}
+	var hookChanges []kmemHookChange
 	if err == nil {
-		v.newHooks, _, err = mergeKmemHookGroups(m, v.hooks)
+		if m == nil {
+			m = map[string]any{}
+		}
+		hookChanges, err = mergeSwitchHooks(m, v.hooks)
 	}
 	if err != nil {
 		v.body.Objects = []fyne.CanvasObject{boldLabel("kmem isn't ready for the switch yet"),
@@ -144,18 +147,22 @@ func (d *desk) fillKmemSwitch(v *kmemSwitchView, c kmemSwitchCheck, projects []m
 	}
 
 	objs = append(objs, widget.NewSeparator(), boldLabel("2. Claude Code settings ("+tildePath(settings)+"; your other settings and hooks stay)"))
-	if len(v.newHooks) == 0 {
-		objs = append(objs, wrapLabel("• kmem hooks: already there, not changed"))
+	if len(hookChanges) == 0 {
+		objs = append(objs, wrapLabel("• Keep the existing kmem hooks"))
 	}
-	for _, e := range v.newHooks {
-		what := "kmem brief: sessions start with the kmem briefing"
-		if e == "PreToolUse" {
-			what = "kmem-guard (Bash, PowerShell, Agent, Task, Write, Edit): kmem's guards"
+	for _, change := range hookChanges {
+		what := "the kmem briefing"
+		if change.Event == "PreToolUse" {
+			what = "kmem-guard"
 		}
-		objs = append(objs, wrapLabel("• add hook "+e+": "+what))
+		action := "Add"
+		if change.Before != nil {
+			action = "Update"
+		}
+		objs = append(objs, wrapLabel("• "+action+" "+change.Event+" hook for "+what))
 	}
-	if autoMemoryOn() {
-		objs = append(objs, wrapLabel("• turn Claude Code's auto memory off (autoMemoryEnabled: false), so notes aren't kept in two places; Undo turns it back on"))
+	if m["autoMemoryEnabled"] != false {
+		objs = append(objs, wrapLabel("• turn Claude Code's auto memory off (autoMemoryEnabled: false). Undo restores the previous value if the switch's setting is still in place."))
 	} else {
 		objs = append(objs, wrapLabel("• Claude Code's auto memory: already off, not changed"))
 	}
@@ -164,7 +171,7 @@ func (d *desk) fillKmemSwitch(v *kmemSwitchView, c kmemSwitchCheck, projects []m
 		wrapLabel("• memory mode: Claude's auto memory → kmem. Running sessions keep going unchanged; sessions started or resumed afterwards get kmem briefings, tasks, topics and handoffs. Nothing restarts."))
 
 	objs = append(objs, widget.NewSeparator(), boldLabel("Backup first"),
-		wrapLabel(tildePath(v.backup)+"/ gets settings.json, the MEMORY.md files above and Quill Desktop's preferences. If any step fails, everything is restored from it. Settings → General → Memory (kmem) → \"Switch back to Claude memory\" undoes the switch."))
+		wrapLabel(tildePath(v.backup)+"/ gets settings.json, the selected MEMORY.md files with their linked notes, and Quill Desktop's preferences. Settings → General → Memory (kmem) → \"Switch back to Claude memory\" undoes the switch."))
 	v.status = caption("")
 	v.status.Wrapping = fyne.TextWrapWord
 	objs = append(objs, v.status)

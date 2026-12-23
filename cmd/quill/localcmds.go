@@ -51,10 +51,23 @@ var terminalOnly = map[string]string{
 }
 
 func (d *desk) runLocalCommand(text string) bool {
-	if !d.runLocalCommandFor(d.current, text) {
+	return d.runLocalCommandIn(d.current, d.inputFor(d.current), text)
+}
+
+func (d *desk) runLocalCommandIn(s *deskSession, input *sendEntry, text string) bool {
+	if s != nil && strings.HasPrefix(text, "/") {
+		name, arg, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
+		arg = strings.TrimSpace(arg)
+		if section, ok := desktopInspectorSection(name, arg); ok {
+			d.showSessionInspector(s, section, arg == "verbose")
+			input.SetText("")
+			return true
+		}
+	}
+	if !d.runLocalCommandFor(s, text) {
 		return false
 	}
-	d.input.SetText("")
+	input.SetText("")
 	return true
 }
 
@@ -71,7 +84,7 @@ func deviceCommandBlocked(text string) bool {
 }
 
 func supportsCodexCommand(name string) bool {
-	return name == "rename" || name == "export" || name == "diff" || name == "exit" || name == "quit"
+	return name == "clear" || name == "rename" || name == "export" || name == "diff" || name == "exit" || name == "quit"
 }
 
 func (d *desk) runLocalCommandFor(s *deskSession, text string) bool {

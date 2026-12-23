@@ -474,7 +474,7 @@ func (d *desk) canPickTopic(s *deskSession, t topicInfo) bool {
 		d.openOwner(owner)
 		return false
 	}
-	if t.Slug == quillOpName && d.quillOpOn() {
+	if t.Slug == quillOpName && d.quillWindowOwnsTopic() {
 		d.setDormant(t.Slug, false)
 		d.noteRecentTopic(t.Slug)
 		d.notify(s, "Quill is the Quill operator's topic: it runs behind the Quill button, not in a tab.")
@@ -699,12 +699,12 @@ func (d *desk) openTopicInfo(t topicInfo, isNew bool, cwd string) *deskSession {
 		d.openOwner(owner)
 		return owner
 	}
-	if t.Slug == quillOpName && d.quillOpOn() {
+	if t.Slug == quillOpName && d.quillWindowOwnsTopic() {
 		// The operator's topic never opens a tab; it may still be starting (nil).
 		d.setDormant(t.Slug, false)
 		d.noteRecentTopic(t.Slug)
 		d.openQuillOperator()
-		if a := d.quillAssist(); a.s != nil && a.s.running() {
+		if a := d.selectedOperator(quillRole); a.s != nil && a.s.running() {
 			return a.s
 		}
 		return nil

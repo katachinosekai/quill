@@ -173,7 +173,7 @@ func (d *desk) pollSessionRestarts() {
 
 func (d *desk) beginSessionRestart(s *deskSession) {
 	if s.codex {
-		d.handoffAgent(s, &agentHandoff{toCodex: true, restart: true})
+		d.handoffAgent(s, &agentHandoff{toCodex: true, restart: true, attachedSource: attachedCodexSource(s)})
 		return
 	}
 	d.replaceSessionProcess(s, nil, "")

@@ -1,3 +1,10 @@
+# Quill 0.1.34
+
+- Restore the selected Quill and kmem operator conversations when Desktop opens. Route paired approvals and messages to the conversation they came from.
+- Verify handoffs on restart, clear, and end for Codex sessions attached to kmem with `end-check` and `handoff-checkpoint` support. Once an ending session starts stopping, it blocks new messages. Staged guard checks require all three hooks to be ready and kmem to report evidence for that session.
+- kmem migration backups retain the directory structure of linked notes. Undo restores migration hook changes while preserving later settings edits.
+- Open the session inspector for provider context, permissions, and read-only MCP status. Use Git review to compare files and add selected feedback to the owning session’s draft.
+
 # Quill 0.1.33
 
 - Quill reopens the topic tabs that were open when it last ran, in the same order and with the previous tab selected. On a fresh launch, topic tabs start new coordinator sessions with their saved settings.
