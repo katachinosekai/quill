@@ -143,7 +143,42 @@ func (d *desk) observeProviderRecovery(s *deskSession, ev *protocol.Event) bool 
 	draft.text = fmt.Sprintf("Quill-generated recovery draft\n\nWorking folder: %s\nLast successful turn: %s (message %s in the original session)\n\nReview the original turn to confirm the goal, completed work, and next step. Check the working folder for later changes.\n",
 		s.cwd, previous.completed.Local().Format(time.RFC1123), previous.ref.ID)
 
+	if topic != "" && !d.kmemOff {
+		go func() {
+			checkpoint := d.loadRecoveryCheckpoint(topic, previous.completed)
+			if checkpoint == "" {
+				return
+			}
+			d.do(func() {
+				if !d.kmemOff && d.sessions[s.id] == s && s.providerRecovery.draft == draft && d.org.Kmem[s.id] == topic {
+					draft.text += "\nEarlier kmem checkpoint for local review\n\n" + checkpoint
+					d.keepSession(s)
+				}
+			})
+		}()
+	}
 	return true
+}
+
+// Only saved state fields are eligible. The rendered handoff can include
+// linked records that changed after the snapshot timestamp.
+func (d *desk) loadRecoveryCheckpoint(name string, cutoff time.Time) string {
+	var saved struct {
+		Name     string         `json:"name"`
+		Snapshot *topicSnapshot `json:"snapshot"`
+	}
+	if !d.kmemJSON(&saved, "handoff", "get", name) || saved.Name != name || saved.Snapshot == nil ||
+		(saved.Snapshot.Name != "" && saved.Snapshot.Name != name) {
+		return ""
+	}
+	if when := saved.Snapshot.savedAt(); when.IsZero() || !when.Before(cutoff) {
+		return ""
+	}
+	state := strings.TrimSpace(strings.Join(saved.Snapshot.States, "\n\n"))
+	if len(state) > 64<<10 {
+		return ""
+	}
+	return state
 }
 
 func providerRecoverySucceeded(s *deskSession, ev *protocol.Event) bool {

@@ -101,3 +101,39 @@ func TestProviderRecoveryDoesNotUseUnconfirmedEarlierTurn(t *testing.T) {
 		t.Fatalf("an unsuccessful earlier turn was used for recovery: %#v", draft)
 	}
 }
+
+func TestRecoveryCheckpointUsesStrictlyEarlierSavedState(t *testing.T) {
+	cutoff := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		label, outer, inner, saved, state, want string
+	}{
+		{"earlier", "fixture", "fixture", cutoff.Add(-time.Second).Format(time.RFC3339), "earlier saved state", "earlier saved state"},
+		{"equal", "fixture", "fixture", cutoff.Format(time.RFC3339), "equal", ""},
+		{"later", "fixture", "fixture", cutoff.Add(time.Second).Format(time.RFC3339), "later", ""},
+		{"wrong handoff", "other", "fixture", cutoff.Add(-time.Second).Format(time.RFC3339), "earlier", ""},
+		{"wrong snapshot", "fixture", "other", cutoff.Add(-time.Second).Format(time.RFC3339), "earlier", ""},
+		{"invalid timestamp", "fixture", "fixture", "invalid", "earlier", ""},
+		{"oversized state", "fixture", "fixture", cutoff.Add(-time.Second).Format(time.RFC3339), strings.Repeat("x", 64<<10+1), ""},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			d := &desk{kmemRun: func(tool string, args ...string) (string, error) {
+				switch tool + " " + strings.Join(args, " ") {
+				case "kmem version --json":
+					return snapVersion113, nil
+				case "kmem handoff get fixture --json":
+					raw, err := json.Marshal(map[string]any{
+						"api": 1, "name": tt.outer, "text": "rendered live context",
+						"snapshot": map[string]any{"name": tt.inner, "saved": tt.saved, "states": []string{tt.state}},
+					})
+					return string(raw), err
+				default:
+					t.Errorf("unexpected command %s %v", tool, args)
+					return "", nil
+				}
+			}}
+			if got := d.loadRecoveryCheckpoint("fixture", cutoff); got != tt.want {
+				t.Fatalf("saved checkpoint mismatch: got %d bytes, expected %d", len(got), len(tt.want))
+			}
+		})
+	}
+}
