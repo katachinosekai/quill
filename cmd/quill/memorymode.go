@@ -51,7 +51,7 @@ func (d *desk) kmemSwitchWanted() bool {
 // planFormatHint: how a plan's questions should look so Quill's plan card can
 // turn each into a control (built in since the user retired shared rule 28,
 // 2026-11-22).
-const planFormatHint = "When a plan or proposal ends with questions for the user, number them, one per line (\"1. …?\", \"2. …?\"), put each question's options in its line (\"A or B?\", \"yes or no?\", \"pick any of a–d?\") and mark a recommended option \"(recommended)\"; Quill's plan card turns each into its own buttons, checkboxes or text field. Write plans and their approval line in the completed assistant reply so Quill can show the plan card. Keep the approval line separate from generic question tool payloads."
+const planFormatHint = "When a plan or proposal ends with questions for the user, number them, one per line (\"1. …?\", \"2. …?\"), put each question's options in its line (\"A or B?\", \"yes or no?\", \"pick any of a–d?\") and mark a recommended option \"(recommended)\"; Quill's plan card turns each into its own buttons, checkboxes or text field. Put the plan and its approval line in the final reply for Quill’s plan card."
 
 // buildGateHint: no build after every change (the user waited on one build per
 // feature); ask with a plan card instead (user 2026-11-22). Settings → General

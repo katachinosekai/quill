@@ -462,15 +462,15 @@ func TestTabBackendMenuSwitchesOnlyTheSelectedTab(t *testing.T) {
 			t.Fatal("the tab should offer its own backend menu")
 		}
 		for _, item := range menu.ChildMenu.Items {
-			if item.Label == "Local (Ollama on this PC)" {
+			if item.Label == backendDirectLocal+" (Quill)" {
 				item.Action()
-				if codexTab.codex || codexTab.model != localFallback[0] ||
+				if codexTab.codex || codexTab.model != directLocalRoute(localFallback[0]) ||
 					claudeTab.codex || claudeTab.model != "default" || d.current != claudeTab {
-					t.Fatal("selecting Local should set Qwen on only the chosen tab")
+					t.Fatal("selecting Direct local should set Qwen on only the chosen tab")
 				}
 				return
 			}
 		}
-		t.Fatal("Local should be directly available in a Codex tab")
+		t.Fatal("Direct local should be available in an empty Codex tab")
 	})
 }

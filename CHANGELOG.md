@@ -1,6 +1,7 @@
 # Quill 0.1.35
 
-- Choose **Direct local** for compatible local Messages endpoints. Quill handles session context, Plan mode, scoped file tools, per-call approvals, and explicitly configured MCP tools.
+- **Direct local** is the only backend for new local sessions. It connects to a compatible Messages endpoint with Plan mode, scoped file tools, per-call approvals, and explicitly configured MCP tools.
+- An eligible legacy local topic can move to a fresh Direct local session from its tab backend menu. Review or clear the checkpoint draft, then approve the move. Quill keeps the original transcript and waits for the old session to become idle.
 - Paired devices can control Direct local sessions through the global and per-device grants. Switch a device to read-only while keeping it paired.
 - Use Session inspector to set a tab-specific skill, block named tools, or run a one-shot text helper on the tab's configured model.
 - After a verified guardrail stop, Quill can prepare a local recovery draft from the last confirmed successful turn and include eligible earlier kmem state. Uncertain cutoffs prompt manual review.
