@@ -1406,7 +1406,9 @@ func (d *desk) updateChrome() {
 		d.modeSel.Enable()
 		d.backendBtn.Enable()
 		rcText, rcCol := "Remote Control off", color.Color(colMuted)
-		if s.rcOn {
+		if session.DirectLocalModel(s.model) {
+			rcText, rcCol = d.directLocalRemoteStatus(s)
+		} else if s.rcOn {
 			rcText, rcCol = "● Remote Control on", colIdle
 		} else if s.running() && d.autoRC {
 			rcText = "Remote Control..."

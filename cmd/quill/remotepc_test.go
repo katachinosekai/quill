@@ -44,7 +44,7 @@ func TestRemotePCSessionsAsTabs(t *testing.T) {
 		h.d.app.Preferences().SetBool("phoneControl", true)
 		link = h.d.pairLink()
 		h.d.open(editsID)
-		other = h.d.createSession(h.proj, "default", "default")
+		other = h.d.createSession(h.proj, directLocalRoute("ollama:paired-fixture"), "default")
 	})
 	h.eventually("history", func() bool { return h.d.sessions[editsID].loaded })
 	conf, err := parsePairLink(link)
@@ -94,6 +94,18 @@ func TestRemotePCSessionsAsTabs(t *testing.T) {
 		return false
 	}
 	h.eventually("remote tabs appear", func() bool { return inTabs(rid) && inTabs(oid) })
+	h.ui(func() {
+		s := h.d.sessions[oid]
+		h.d.open(oid)
+		if s == nil || s.model != other.model || h.d.rcStatus.Text != "Paired device control" {
+			t.Fatalf("Direct local tab lost its paired control status: %q", h.d.rcStatus.Text)
+		}
+		h.d.setDeviceControl(h.d.phones()[0].ID, false)
+	})
+	h.eventually("remote Direct local tab becomes read-only", func() bool {
+		return h.d.rcStatus.Text == "Paired device · read-only"
+	})
+	h.ui(func() { h.d.setDeviceControl(h.d.phones()[0].ID, true) })
 	h.ui(func() {
 		s := h.d.sessions[rid]
 		if s == nil || s.remote == nil {
@@ -167,6 +179,11 @@ func TestRemotePCSessionsAsTabs(t *testing.T) {
 		h.d.setDeviceLock(devID, false)
 	})
 	_, m, _ := a.do("GET", "/phone/sessions", "", nil)
+	for _, endpoint := range []string{"/items", "/controls"} {
+		if code, _, _ := a.do("GET", "/phone/session/"+url.PathEscape(oid)+endpoint, "", nil); code != http.StatusNotFound {
+			t.Fatalf("paired Desktop copy was re-exported via %s: %d", endpoint, code)
+		}
+	}
 	h.ui(func() { h.d.setDeviceLock(devID, true) })
 	if err := connect("secret-pass"); err != nil {
 		t.Fatalf("reconnect after the lock switch: %v", err)

@@ -122,6 +122,13 @@ func (d *desk) toolsPane() fyne.CanvasObject {
 }
 
 func (d *desk) showSettings() {
+	d.showSettingsAt("")
+}
+
+func (d *desk) showSettingsAt(tab string) {
+	if d.settingsDlg != nil {
+		d.closeSettings()
+	}
 	d.loadPolicyRow()
 	d.syncNewSessionSetting()
 	tabs := container.NewAppTabs(
@@ -132,6 +139,12 @@ func (d *desk) showSettings() {
 		container.NewTabItem("Tools", d.toolsPane()),
 		container.NewTabItem("Memory", container.NewVScroll(d.memoryPane(d.current, d.settingsCwd()))),
 	)
+	for _, item := range tabs.Items {
+		if item.Text == tab {
+			tabs.Select(item)
+			break
+		}
+	}
 	d.settingsDlg = dialog.NewCustom("Settings", "Close", tabs, d.win)
 	d.settingsDlg.SetOnClosed(func() { d.settingsDlg = nil })
 	d.settingsDlg.Resize(fyne.NewSize(820, 580))

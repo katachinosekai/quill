@@ -34,6 +34,9 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == directLocalCommand {
+		os.Exit(runDirectLocalAgent(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if os.Getenv("QUILL_HANDOFF_FAKE") == "1" && len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "codex-bridge":

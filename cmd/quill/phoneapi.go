@@ -111,6 +111,11 @@ func (a *phoneAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.touch()
 	path := strings.TrimPrefix(r.URL.Path, "/phone/")
 	parts := strings.Split(path, "/")
+	// Paired Desktop mirrors stay on the Desktop that owns the session.
+	if len(parts) >= 2 && parts[0] == "session" && strings.HasPrefix(parts[1], remotePrefix) {
+		folders.WriteError(w, http.StatusNotFound, "not_found", "no such local session")
+		return
+	}
 	switch {
 	case r.Method == http.MethodPost && path == "hello":
 		a.hello(w, r)

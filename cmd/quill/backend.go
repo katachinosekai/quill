@@ -544,10 +544,12 @@ func (d *desk) backendItems(s *deskSession, after func()) []*fyne.MenuItem {
 	})
 	remote.Checked = s.rcOn
 	items := []*fyne.MenuItem{pick(backendOnline), newCodex, pick(backendLocal), d.directLocalBackendItem(s, after)}
-	if !session.DirectLocalModel(s.model) {
-		items = append(items, fyne.NewMenuItemSeparator(), remote)
+	if session.DirectLocalModel(s.model) {
+		remote = fyne.NewMenuItem("Remote control with paired devices…", func() {
+			d.showSettingsAt("Sessions")
+		})
 	}
-	return items
+	return append(items, fyne.NewMenuItemSeparator(), remote)
 }
 
 func (d *desk) directLocalModelList() []string {

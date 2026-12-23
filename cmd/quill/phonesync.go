@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"image/color"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/katachinosekai/quill/internal/folders"
+	"github.com/katachinosekai/quill/internal/session"
 )
 
 const (
@@ -208,6 +211,7 @@ func (d *desk) startPhoneServer() error {
 	s.SetGate(d.pcGate)
 	p.server, p.fp = s, fp
 	d.publishPhone(true)
+	d.refreshDirectLocalRemoteStatus()
 	return nil
 }
 
@@ -230,6 +234,7 @@ func (d *desk) stopPhone() {
 			p.api.close()
 			p.api = nil
 		}
+		d.refreshDirectLocalRemoteStatus()
 	}
 }
 
@@ -303,6 +308,50 @@ func (d *desk) setPhones(list []folders.Phone) {
 		p.server.SetPhones(list)
 	}
 	d.updatePhoneList()
+	d.refreshDirectLocalRemoteStatus()
+}
+
+func (d *desk) refreshDirectLocalRemoteStatus() {
+	if d.rcStatus != nil && d.current != nil && session.DirectLocalModel(d.current.model) {
+		d.updateChrome()
+	}
+}
+
+func (d *desk) directLocalRemoteStatus(s *deskSession) (string, color.Color) {
+	if r := s.remote; r != nil {
+		if r.link.ctl {
+			return "Paired device control", colIdle
+		}
+		return "Paired device · read-only", colMuted
+	}
+	if d.phoneSync == nil || d.phoneSync.server == nil {
+		return "Device sharing off", colMuted
+	}
+	if d.app.Preferences().Bool("phoneControl") && slices.ContainsFunc(d.phones(), func(ph folders.Phone) bool { return ph.Control }) {
+		return "Paired device control enabled", colIdle
+	}
+	return "Device sharing · read-only", colMuted
+}
+
+func (d *desk) phoneControlChanged() {
+	d.refreshDirectLocalRemoteStatus()
+	if p := d.phoneSync; p != nil && p.api != nil {
+		p.api.scan()
+	}
+}
+
+func (d *desk) setDeviceControl(id string, on bool) {
+	list := d.phones()
+	for i := range list {
+		if list[i].ID == id && list[i].Control != on {
+			list[i].Control = on
+			d.setPhones(list)
+			if p := d.phoneSync; p != nil && p.api != nil {
+				p.api.scan()
+			}
+			return
+		}
+	}
 }
 
 func (d *desk) beginPairing() {
@@ -384,7 +433,9 @@ func (d *desk) updatePhoneList() {
 		}
 		lock := widget.NewCheck("Password", func(on bool) { d.setDeviceLock(ph.ID, on) })
 		lock.Checked = ph.NeedsUnlock()
-		right := container.NewHBox(lock, revoke)
+		control := widget.NewCheck("Control", func(on bool) { d.setDeviceControl(ph.ID, on) })
+		control.Checked = ph.Control
+		right := container.NewHBox(lock, control, revoke)
 		if ph.Kind == "phone" {
 			right.Objects = append([]fyne.CanvasObject{d.lanUnlockCheck(ph)}, right.Objects...)
 		}
@@ -505,12 +556,16 @@ func (d *desk) buildPhoneRow() fyne.CanvasObject {
 		}
 	})
 	notifyChk.Checked = d.app.Preferences().BoolWithFallback("phoneNotify", true)
-	controlChk := widget.NewCheck("Let paired devices control sessions", func(on bool) { d.app.Preferences().SetBool("phoneControl", on) })
+	controlChk := widget.NewCheck("Let paired devices control sessions", func(on bool) {
+		d.app.Preferences().SetBool("phoneControl", on)
+		d.phoneControlChanged()
+	})
 	controlChk.Checked = d.app.Preferences().Bool("phoneControl")
 	head := mutedText("Devices", fontMeta)
 	p.list = container.NewVBox()
 	d.updatePhoneList()
-	return container.NewVBox(head, pairBtn, p.list, container.NewBorder(nil, nil, nil, d.phoneFileOff, d.phoneFileBtn), notifyChk, controlChk, d.phoneFilesDenyRow(), d.pcLockSettings(), p.status)
+	help := wrapLabel("Open a Direct local session from Quill Android or a paired Quill Desktop on the network or VPN. Sending messages and answering approvals require both session control and the device’s Control switch.")
+	return container.NewVBox(head, help, pairBtn, p.list, container.NewBorder(nil, nil, nil, d.phoneFileOff, d.phoneFileBtn), notifyChk, controlChk, d.phoneFilesDenyRow(), d.pcLockSettings(), p.status)
 }
 
 func (d *desk) updatePhoneRow() {
