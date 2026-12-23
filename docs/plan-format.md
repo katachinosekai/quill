@@ -7,6 +7,8 @@ and the plan card read plans in this format.
 
 ## The plan
 
+Write the plan and its approval line in the completed assistant reply. Quill uses that message to render the plan card.
+
 1. A numbered step list, one line per step, saying what runs and why.
 2. A step that starts a subagent says what the subagent will run.
 3. The last line is the approval question, in bold:
