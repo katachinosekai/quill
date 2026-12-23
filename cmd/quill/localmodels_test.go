@@ -160,6 +160,14 @@ func TestSetupRows(t *testing.T) {
 		if !h.d.setupMissing() {
 			t.Fatal("setup is missing something")
 		}
+		prefs := h.d.app.Preferences()
+		prefs.SetString("newModel", directLocalRoute("ollama:fixture-model"))
+		for _, row := range h.d.setupRows(nil) {
+			if (row.title == "Claude Code" || row.title == "Claude account") && !row.optional {
+				t.Fatalf("Direct local setup requires an unrelated Claude dependency: %+v", row)
+			}
+		}
+		prefs.SetString("newModel", "default")
 		c.do()
 		if overlayButton(h, "Run it") == nil {
 			t.Fatal("installers ask first")

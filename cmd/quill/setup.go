@@ -100,6 +100,7 @@ func (d *desk) setupRows(refresh func()) []setupRow {
 	var rows []setupRow
 	win := runtime.GOOS == "windows"
 	useCodex := d.app.Preferences().Bool(prefNewCodex)
+	useClaude := !useCodex && !isLocal(d.app.Preferences().String("newModel"))
 
 	// Claude Code
 	claude := lookPath(firstNonEmpty(d.cfg.ClaudeBin, "claude"))
@@ -108,7 +109,7 @@ func (d *desk) setupRows(refresh func()) []setupRow {
 			claude = d.cfg.ClaudeBin
 		}
 	}
-	r := setupRow{title: "Claude Code", optional: useCodex}
+	r := setupRow{title: "Claude Code", optional: !useClaude}
 	if claude != "" {
 		r.ok, r.state = true, "installed: "+tildePath(claude)
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -121,7 +122,7 @@ func (d *desk) setupRows(refresh func()) []setupRow {
 		if win {
 			script = claudeInstallWindows
 		}
-		r.state, r.action = "not installed: used for Claude and Ollama sessions", "Install..."
+		r.state, r.action = "not installed; used for online Claude sessions", "Install..."
 		r.do = func() {
 			d.runInstaller("Install Claude Code", "Quill will run Anthropic's official installer for Claude Code.", script, refresh)
 		}
@@ -129,7 +130,7 @@ func (d *desk) setupRows(refresh func()) []setupRow {
 	rows = append(rows, r)
 
 	// Sign-in
-	r = setupRow{title: "Claude account", optional: useCodex || isLocal(d.app.Preferences().String("newModel"))}
+	r = setupRow{title: "Claude account", optional: !useClaude}
 	switch {
 	case claude == "":
 		r.state = "install Claude Code first"

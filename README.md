@@ -19,7 +19,7 @@ Download from [Releases](https://github.com/katachinosekai/quill/releases/latest
 - **Windows (zip):** unpack `quill-<version>-windows-amd64.zip` and run `quill.exe`
 - **Android:** `quill-android-<version>.apk` (see [Quill for Android](#quill-for-android))
 
-Quill needs the Claude Code CLI (`claude`) installed and signed in. On a new install a short **Welcome** asks five things (online or local model, speech-to-text language, plan first or not, kmem or Claude's auto memory, default rules or none), then **Setup** checks what is missing and offers to install it. Quill never updates on its own: when a signed release is out, a quiet line under the header offers **Update / What's new / Later** (see Security).
+Online Claude sessions use the signed-in Claude Code CLI (`claude`). Direct local sessions connect to a compatible Messages endpoint and work independently of Claude Code. On a new install a short **Welcome** asks five things (online or local model, speech-to-text language, plan first or not, kmem or Claude's auto memory, default rules or none), then **Setup** checks what is missing and offers to install it. Quill never updates on its own: when a signed release is out, a quiet line under the header offers **Update / What's new / Later** (see Security).
 
 ## Codex sessions
 
