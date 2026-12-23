@@ -191,6 +191,16 @@ func (d *desk) showSessionInspector(s *deskSession, section int, verbose bool) {
 			}
 		}))
 	}
+	if d.canConfigureDirectExtension(s) {
+		perms.Add(widget.NewButton("Manage Direct local extensions", func() {
+			panel.Hide()
+			d.showDirectExtension(s)
+		}))
+		perms.Add(widget.NewButton("Run a Direct local helper…", func() {
+			panel.Hide()
+			d.showDirectLocalHelper(s)
+		}))
+	}
 	canManageClaude := func() bool {
 		return canManage() && !s.codex && !isLocal(s.model)
 	}

@@ -130,6 +130,11 @@ func (d *desk) directLocalProcessOptions(s *deskSession) (session.Options, error
 		},
 		MCP: d.directMCPPreference()[s.id], Transcript: log, Route: s.model,
 	}
+	extension, err := d.directLocalExtension(s.id)
+	if err != nil {
+		return session.Options{}, err
+	}
+	extension.apply(&launch.Engine)
 	data, err := json.Marshal(launch)
 	if err != nil {
 		return session.Options{}, errors.New("could not encode the Direct local session configuration")

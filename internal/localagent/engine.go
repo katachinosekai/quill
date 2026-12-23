@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,7 +20,8 @@ import (
 
 type Options struct {
 	Endpoint, APIKey, Model, Cwd, SessionID, Mode, HistoryPath, Prompt string
-	Tools                                                              []Tool `json:"-"`
+	Tools                                                              []Tool   `json:"-"`
+	DeniedTools                                                        []string `json:",omitempty"`
 }
 
 // Tool exposes a host operation to the model. Run is called only after
@@ -115,6 +117,11 @@ func Run(opts Options, in io.Reader, out io.Writer) error {
 	if hasDeferred {
 		e.tools = append(e.tools, e.searchTool())
 	}
+	// Exclude blocked tools from both discovery and execution, including
+	// tools selected before the owner's policy changed.
+	e.tools = slices.DeleteFunc(e.tools, func(tool Tool) bool {
+		return slices.Contains(opts.DeniedTools, tool.Name)
+	})
 	for _, name := range history.Selected {
 		if tool := findTool(e.tools, name); discoverable(tool, "default") {
 			e.selectTool(name)

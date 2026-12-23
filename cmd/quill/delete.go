@@ -137,6 +137,7 @@ func (d *desk) deleteSession(id string) {
 		proc = s.proc
 	}
 	delete(d.sessions, id)
+	d.app.Preferences().RemoveValue(prefDirectLocalExtension + id)
 	delete(d.infos, id)
 	delete(d.created, id)
 	delete(d.org.Place, id)
