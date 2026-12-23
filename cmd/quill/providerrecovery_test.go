@@ -13,7 +13,7 @@ import (
 
 func recoveryDesk() (*desk, *deskSession) {
 	s := &deskSession{id: "source", conv: chat.New()}
-	return &desk{sessions: map[string]*deskSession{s.id: s}, kmemOff: true}, s
+	return &desk{sessions: map[string]*deskSession{s.id: s}, kmemOff: true, strip: &tabStrip{}}, s
 }
 
 func observeTestRecoveryResult(d *desk, s *deskSession, result *protocol.Event) bool {
