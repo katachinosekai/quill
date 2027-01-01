@@ -3687,9 +3687,12 @@ func approvesPlan(s *deskSession, text string) bool {
 	}
 	// A quick-choice pick of the approval question's Yes ("I pick the first
 	// option: Yes."; user 2026-11-22: picking Yes didn't count).
-	for _, opt := range choicePicks(text) {
-		if isApproval(opt) {
-			return planPending(s)
+	if picks := choicePicks(text); picks != nil {
+		lines := strings.Split(strings.TrimSpace(text), "\n")
+		for i, opt := range picks {
+			if isApproval(opt) && !authoredChoiceSelection(s.conv, text, lines[i]) {
+				return planPending(s)
+			}
 		}
 	}
 	if !typedApprovalCounts() {
@@ -3882,7 +3885,7 @@ func (d *desk) answerPlanMsg(s *deskSession, it *chat.Item, ok bool, msg string)
 }
 
 var (
-	choicePickRe = regexp.MustCompile(`^(?:Question \d+: )?I pick the \w+ option: (.+?)\.?$`)
+	choicePickRe = regexp.MustCompile(`^(?:Question \d+: )?I pick (?:the \w+ option|option \d+): (.+?)\.?$`)
 	toolUseIDRe  = regexp.MustCompile(`<tool-use-id>([^<\s]+)</tool-use-id>`)
 )
 

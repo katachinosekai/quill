@@ -46,20 +46,13 @@ func (v *chatView) renderChoiceReply(it *chat.Item) (o fyne.CanvasObject, plain 
 	text, sources := chat.SplitSources(it.Text)
 	lines := strings.Split(text, "\n")
 	line := lines[len(lines)-1]
+	_, _, _, authored := chat.ParseAuthoredAnswers(line)
 	_, opts, single := parseChoices(line)
 	rec := -1
 	if single {
 		rec = choiceRecommended(line, len(opts))
 	}
-	var multi []numChoiceQ
-	if _, mq := numberedChoiceQs(text); mq != nil {
-		for _, q := range mq {
-			if len(q.opts) > 0 {
-				multi = mq
-				break
-			}
-		}
-	}
+	_, multi := multiChoiceQs(text)
 	if !single && multi == nil {
 		return nil, false
 	}
@@ -85,7 +78,7 @@ func (v *chatView) renderChoiceReply(it *chat.Item) (o fyne.CanvasObject, plain 
 			// No check before a pick: it marks only the picked option of an
 			// answered reply.
 			var icon fyne.Resource
-			label, tint := recommendedButton(shortLabel(opt, 60), n == rec, active, colIdle)
+			label, tint := recommendedButton(choiceLabel(opt, authored), n == rec, active, colIdle)
 			if !active {
 				if answer == choiceReply(n, opt) {
 					icon, tint = theme.ConfirmIcon(), colAccent
@@ -97,7 +90,7 @@ func (v *chatView) renderChoiceReply(it *chat.Item) (o fyne.CanvasObject, plain 
 		if len(lines) > 1 {
 			box.Add(msgText(v.markdownBlocks(strings.Join(lines[:len(lines)-1], "\n"))))
 		}
-		box.Add(msgText(v.markdown(line)))
+		box.Add(msgText(v.markdown(keepNumbers([]string{choicePromptLine(line)}))))
 		box.Add(v.fadeIn(it.Seq, v.buttonRow(btns...)))
 		if sources != "" {
 			box.Add(msgText(v.markdownBlocks(sources)))
@@ -145,7 +138,7 @@ func (v *chatView) renderChoiceReply(it *chat.Item) (o fyne.CanvasObject, plain 
 		prose(at, q.line)
 		// The question as written; "2." stays 2, not a list restarting at 1
 		// (a no-break space after the number is no list marker).
-		qt := numLeadMD.ReplaceAllString(strings.Join(lines[q.line:q.end], "\n"), "$1$2$3\u00a0")
+		qt := choicePromptSpan(lines[q.line:q.end])
 		box.Add(msgText(v.markdown(strings.TrimRight(qt, "\n "))))
 		if len(q.opts) == 0 {
 			// A question without options: a text field for the answer.
@@ -168,7 +161,7 @@ func (v *chatView) renderChoiceReply(it *chat.Item) (o fyne.CanvasObject, plain 
 			for i, o := range q.opts {
 				i := i
 				icon := fyne.Resource(nil)
-				label, tint := recommendedButton(shortLabel(o, 60), i == q.rec, active, colIdle)
+				label, tint := recommendedButton(choiceLabel(o, q.authored), i == q.rec, active, colIdle)
 				if p, ok := picks[q.idx]; ok && p == i {
 					icon, tint = theme.ConfirmIcon(), colAccent
 				}
@@ -202,4 +195,19 @@ func (v *chatView) renderChoiceReply(it *chat.Item) (o fyne.CanvasObject, plain 
 	}
 	v.noteButtons(it.Seq, kind)
 	return box, false
+}
+
+func choicePromptLine(line string) string {
+	if prompt, ok := chat.AuthoredAnswerPrompt(line); ok {
+		return prompt
+	}
+	return line
+}
+
+func choicePromptSpan(lines []string) string {
+	text := choicePromptLine(lines[0])
+	if len(lines) > 1 {
+		text += "\n" + strings.Join(lines[1:], "\n")
+	}
+	return numLeadMD.ReplaceAllString(text, "$1$2$3\u00a0")
 }

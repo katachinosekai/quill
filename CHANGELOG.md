@@ -1,3 +1,7 @@
+# Quill 0.1.36
+
+- Answer standalone numbered questions on Desktop and paired Android. Quill preserves authored reply labels and question rationale and sends the selected answers together.
+
 # Quill 0.1.35
 
 - **Direct local** is the only backend for new local sessions. It connects to a compatible Messages endpoint with Plan mode, scoped file tools, per-call approvals, and explicitly configured MCP tools.

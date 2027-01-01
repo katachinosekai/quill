@@ -2173,6 +2173,12 @@ func yesNoOptions(a, b string) bool {
 }
 
 func parseChoices(line string) (string, []string, bool) {
+	if prompt, opts, _, ok := chat.ParseAuthoredAnswers(line); ok {
+		return prompt, opts, true
+	}
+	if chat.HasAuthoredAnswerMarker(line) {
+		return "", nil, false
+	}
 	// A quote or a table row names a question, it doesn't ask it.
 	if t := strings.TrimSpace(line); strings.HasPrefix(t, ">") || strings.HasPrefix(t, "|") {
 		return "", nil, false
@@ -2262,11 +2268,12 @@ func (v *chatView) guarded(fn func()) func() {
 // numChoiceQ: one numbered question of a reply, with its option buttons (none
 // if its line names no options).
 type numChoiceQ struct {
-	num   string
-	idx   int // unique in the reply (numbers can repeat: markdown's "1." on every item)
-	title string
-	opts  []string
-	rec   int // index of the option marked "(recommended)", -1 if none
+	num      string
+	idx      int // unique in the reply (numbers can repeat: markdown's "1." on every item)
+	title    string
+	opts     []string
+	rec      int // index of the option marked "(recommended)", -1 if none
+	authored bool
 	// line, end: the original lines of the reply the question is on (end
 	// exclusive), for showing its buttons in place (choiceoverlay.go).
 	line, end int
@@ -2308,15 +2315,22 @@ func numberedChoiceQs(text string) (string, []numChoiceQ) {
 		// A numbered line that asks nothing is a plan step, not a question:
 		// it stays message text (user 2026-11-23: five steps drew as cards
 		// above the one real question).
-		_, _, hasOpts := parseChoices(rest)
+		title, opts, rec, authored := chat.ParseAuthoredAnswers(l)
+		hasOpts := authored
+		if !authored && !chat.HasAuthoredAnswerMarker(l) {
+			title, opts, hasOpts = parseChoices(rest)
+			if hasOpts {
+				rec = choiceRecommended(rest, len(opts))
+			}
+		}
 		if !hasOpts && !strings.Contains(codeOrURL.ReplaceAllString(rest, " "), "?") {
 			body = append(body, l)
 			continue
 		}
 		q := numChoiceQ{num: m[1], idx: len(qs), rec: -1, title: m[1] + ". " + strings.Trim(rest, "*_ ")}
-		if title, opts, ok := parseChoices(rest); ok {
+		if hasOpts {
 			q.title, q.opts = m[1]+". "+title, opts
-			q.rec = choiceRecommended(rest, len(opts))
+			q.rec, q.authored = rec, authored
 		}
 		q.line, q.end = first[i], nOrig
 		if i+1 < len(first) {
@@ -2328,6 +2342,18 @@ func numberedChoiceQs(text string) (string, []numChoiceQ) {
 		return "", nil
 	}
 	return strings.Join(body, "\n"), qs
+}
+
+// multiChoiceQs is the standalone answer card. A list of only open-ended
+// questions stays in ordinary chat; a card can mix choices and typed answers.
+func multiChoiceQs(text string) (string, []numChoiceQ) {
+	body, qs := numberedChoiceQs(text)
+	for _, q := range qs {
+		if len(q.opts) > 0 {
+			return body, qs
+		}
+	}
+	return "", nil
 }
 
 // choiceGate: whether a reply's choice buttons show at all (ok), and whether
@@ -2374,16 +2400,7 @@ func (v *chatView) choiceCard(it *chat.Item) (string, fyne.CanvasObject) {
 	if ok {
 		rec = choiceRecommended(line, len(opts))
 	}
-	var multi []numChoiceQ
-	multiBody := ""
-	if mb, mq := numberedChoiceQs(text); mq != nil {
-		for _, q := range mq {
-			if len(q.opts) > 0 {
-				multi, multiBody = mq, mb
-				break
-			}
-		}
-	}
+	multiBody, multi := multiChoiceQs(text)
 	if !ok && multi == nil {
 		return "", nil
 	}
@@ -2437,7 +2454,7 @@ func (v *chatView) choiceCard(it *chat.Item) (string, fyne.CanvasObject) {
 				for i, o := range q.opts {
 					i := i
 					icon := fyne.Resource(nil)
-					label, tint := recommendedButton(shortLabel(o, 60), i == q.rec, true, colIdle)
+					label, tint := recommendedButton(choiceLabel(o, q.authored), i == q.rec, true, colIdle)
 					if p, ok := picks[q.idx]; ok && p == i {
 						icon, tint = theme.ConfirmIcon(), colAccent
 					}
@@ -2574,15 +2591,8 @@ func (d *desk) pickChoice(s *deskSession, it *chat.Item, option string) {
 		d.remoteChoice(s, it, option)
 		return
 	}
-	after := false
-	for _, x := range s.conv.Items {
-		if x == it {
-			after = true
-			continue
-		}
-		if after && (x.Kind == chat.User || x.Kind == chat.Assistant && strings.TrimSpace(x.Text) != "") {
-			return
-		}
+	if it != openSessionChoiceItem(s) {
+		return
 	}
 	d.sendTo(s, option)
 	d.chatFor(s, []*chat.Item{it})
@@ -2590,19 +2600,17 @@ func (d *desk) pickChoice(s *deskSession, it *chat.Item, option string) {
 
 func (d *desk) refreshChoiceCards(s *deskSession, reply *chat.Item) {
 	var prev *chat.Item
-	for _, it := range s.conv.Items {
-		if it == reply {
+	for i := len(s.conv.Items) - 1; i >= 0; i-- {
+		it := s.conv.Items[i]
+		if it != reply && it.Kind == chat.User && !notFromUser(it.Text) || it.Kind == chat.Plan {
 			break
 		}
-		if it.Kind == chat.Assistant && strings.TrimSpace(it.Text) != "" {
+		if it.Kind == chat.Assistant && !it.Streaming && asksNewQuestion(it.Text) {
 			prev = it
+			break
 		}
 	}
 	if prev == nil {
-		return
-	}
-	text, _ := chat.SplitSources(prev.Text)
-	if _, _, ok := parseChoices(text[strings.LastIndex(text, "\n")+1:]); !ok {
 		return
 	}
 	for _, v := range d.allViews() {
@@ -2632,6 +2640,46 @@ func multiChoiceReply(qs []numChoiceQ, picks map[int]int, texts map[int]string) 
 	return strings.Join(lines, "\n")
 }
 
+// An authored answer can contain a word such as “Yes” while answering a
+// preference. Look at the question the selection actually replies to, even
+// when the provider has already echoed the user's message into the chat.
+func authoredChoiceSelection(c *chat.Conversation, reply, selection string) bool {
+	seenReply := false
+	for i := len(c.Items) - 1; i >= 0; i-- {
+		item := c.Items[i]
+		if item.Kind == chat.User && !notFromUser(item.Text) {
+			if seenReply || strings.TrimSpace(item.Text) != strings.TrimSpace(reply) {
+				return false
+			}
+			seenReply = true
+		}
+		if item.Kind != chat.Assistant || item.Streaming || !asksNewQuestion(item.Text) {
+			continue
+		}
+		body, _ := chat.SplitSources(item.Text)
+		if _, qs := numberedChoiceQs(body); qs != nil {
+			for _, q := range qs {
+				if !q.authored {
+					continue
+				}
+				for n, answer := range q.opts {
+					if selection == "Question "+q.num+": "+choiceReply(n, answer) {
+						return true
+					}
+				}
+			}
+		}
+		_, answers, _, _ := chat.ParseAuthoredAnswers(body[strings.LastIndex(body, "\n")+1:])
+		for n, answer := range answers {
+			if selection == choiceReply(n, answer) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 // answeredPicks: the picks and typed answers an answered multi-question
 // reply's user message holds (multiChoiceReply's lines), by question index.
 func answeredPicks(qs []numChoiceQ, msg string) (map[int]int, map[int]string) {
@@ -2649,7 +2697,7 @@ func answeredPicks(qs []numChoiceQ, msg string) (map[int]int, map[int]string) {
 		at++
 		matched := false
 		for p, o := range q.opts {
-			if rest == choiceReply(p, o) {
+			if reply := choiceReply(p, o); rest == reply || rest == reply+"." {
 				picks[q.idx], matched = p, true
 			}
 		}
@@ -2664,6 +2712,9 @@ func answeredPicks(qs []numChoiceQ, msg string) (map[int]int, map[int]string) {
 // "(recommended)" (-1 if none). parseChoices drops that aside from the
 // option, so the line is read again here.
 func choiceRecommended(line string, n int) int {
+	if _, opts, rec, ok := chat.ParseAuthoredAnswers(line); ok && len(opts) == n {
+		return rec
+	}
 	clean := strings.TrimSpace(strings.TrimLeft(mdNoise.Replace(line), "#>*-_ "))
 	clean = numLead.ReplaceAllString(clean, "")
 	return recommendedOption(strings.TrimRight(clean, "*_ "), n)
@@ -2684,11 +2735,25 @@ func recommendedButton(label string, rec, active bool, tint color.Color) (string
 }
 
 func choiceReply(n int, option string) string {
-	which := "next"
+	pick := fmt.Sprintf("option %d", n+1)
 	if n >= 0 && n < 4 {
-		which = [...]string{"first", "second", "third", "fourth"}[n]
+		pick = "the " + [...]string{"first", "second", "third", "fourth"}[n] + " option"
 	}
-	return "I pick the " + which + " option: " + option + "."
+	return endChoiceReply("I pick " + pick + ": " + option)
+}
+
+func endChoiceReply(reply string) string {
+	if reply != "" && !strings.ContainsAny(reply[len(reply)-1:], ".!?") {
+		reply += "."
+	}
+	return reply
+}
+
+func choiceLabel(option string, authored bool) string {
+	if authored {
+		return option
+	}
+	return shortLabel(option, 60)
 }
 
 // touched: the user scrolled, clicked or dragged in this view; for another

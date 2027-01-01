@@ -207,7 +207,7 @@ func JoinOptionLineSpans(text string) ([]string, []int) {
 		t := strings.TrimSpace(l)
 		if n := len(out); n > 0 && t != "" && !numberedQ.MatchString(t) && optionsLine.MatchString(t) && len(strings.Fields(t)) <= 30 {
 			prev := strings.TrimRight(strings.TrimSpace(out[n-1]), "*_ ")
-			if strings.HasSuffix(prev, "?") {
+			if strings.HasSuffix(prev, "?") && !HasAuthoredAnswerMarker(t) && !HasAuthoredAnswerMarker(out[n-1]) {
 				opt := strings.TrimSpace(strings.Trim(t, "*_ "))
 				if !strings.HasSuffix(opt, "?") {
 					opt = strings.TrimRight(opt, ".!") + "?"
@@ -322,6 +322,9 @@ func actionAsk(q, rest string) bool {
 // asks to go ahead with work: its last sentence is an approval question
 // (asksToApprove) or proposes doing something (ProposesWork).
 func ApprovalQuestion(q string) bool {
+	if HasAuthoredAnswerMarker(q) {
+		return false
+	}
 	q = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(q), "*_ "))
 	if !strings.HasSuffix(q, "?") {
 		return false
@@ -360,8 +363,12 @@ func (c *Conversation) AsksApproval() bool {
 // proposal of work (AsksApproval for one text).
 func TextAsksApproval(text string) bool {
 	body, _ := SplitSources(text)
-	t := strings.TrimRight(strings.TrimSpace(JoinOptionLines(body)), "*_ ")
+	t := strings.TrimSpace(JoinOptionLines(body))
 	last := t[strings.LastIndex(t, "\n")+1:]
+	if HasAuthoredAnswerMarker(last) {
+		return ClosingApproval(body) != ""
+	}
+	t, last = strings.TrimRight(t, "*_ "), strings.TrimRight(last, "*_ ")
 	if strings.HasSuffix(t, "?") && asksToApprove(lastQuestion(last)) {
 		return true
 	}
@@ -457,11 +464,15 @@ func asksToApprove(q string) bool {
 // ClosingApproval: the approval question among the numbered question lines
 // that end a message ("1. Do you approve steps 1–6? …", "2. …?"), or "".
 func ClosingApproval(text string) string {
-	lines := strings.Split(strings.TrimRight(strings.TrimSpace(JoinOptionLines(text)), "*_ "), "\n")
+	lines := strings.Split(strings.TrimSpace(JoinOptionLines(text)), "\n")
 	seen, proposal := false, ""
 	for i := len(lines) - 1; i >= 0; i-- {
 		l := strings.TrimSpace(lines[i])
 		if l == "" {
+			continue
+		}
+		if HasAuthoredAnswerMarker(l) {
+			seen = true
 			continue
 		}
 		if !numberedQ.MatchString(l) || !strings.Contains(l, "?") {

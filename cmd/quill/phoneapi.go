@@ -607,20 +607,18 @@ func (t *itemTrack) update(s *deskSession) {
 		}
 	}
 	t.lastSeq = last
-	if s.codex {
-		seq := 0
-		if item := openSessionChoiceItem(s); item != nil {
-			seq = item.Seq
-		}
-		if t.choice != seq {
-			t.rev++
-			for _, changed := range []int{t.choice, seq} {
-				if t.ptr[changed] != nil {
-					t.irev[changed] = t.rev
-				}
+	seq := 0
+	if item := openSessionChoiceItem(s); item != nil {
+		seq = item.Seq
+	}
+	if t.choice != seq {
+		t.rev++
+		for _, changed := range []int{t.choice, seq} {
+			if t.ptr[changed] != nil {
+				t.irev[changed] = t.rev
 			}
-			t.choice = seq
 		}
+		t.choice = seq
 	}
 	if q := strings.Join(s.queue, "\x00"); q != t.queueSig {
 		t.queueSig = q
@@ -963,7 +961,10 @@ func (a *phoneAPI) item(s *deskSession, it *chat.Item, rev int, open *chat.Item)
 	case chat.Assistant:
 		if !it.Streaming {
 			text, _ := chat.SplitSources(it.Text)
-			if _, opts, ok := parseChoices(text[strings.LastIndex(text, "\n")+1:]); ok {
+			if _, qs := multiChoiceQs(text); len(qs) > 0 {
+				m["numberedQuestions"] = numberedQuestionsJSON(qs)
+				m["numberedQuestionsOpen"] = it == open
+			} else if _, opts, ok := parseChoices(text[strings.LastIndex(text, "\n")+1:]); ok {
 				m["choices"] = opts
 				m["choicesOpen"] = it == open
 				if rec := choiceRecommended(text[strings.LastIndex(text, "\n")+1:], len(opts)); rec >= 0 {
@@ -977,7 +978,7 @@ func (a *phoneAPI) item(s *deskSession, it *chat.Item, rev int, open *chat.Item)
 
 func openSessionChoiceItem(s *deskSession) *chat.Item {
 	it := openChoiceItem(s.conv)
-	if it != nil && codexQuestionSupersedes(s, it) {
+	if it != nil && (codexQuestionSupersedes(s, it) || keptPlan(s.conv, it.Text) != nil) {
 		return nil
 	}
 	return it

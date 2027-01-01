@@ -76,7 +76,7 @@ Every POST must send `Idempotency-Key: <16-64 chars of [A-Za-z0-9_-]>`, a new ra
 | value | Quill item | notes |
 |---|---|---|
 | `user` | User | a message the user sent (from any device) |
-| `assistant` | Assistant | Claude's text; may carry `choices` |
+| `assistant` | Assistant | Assistant text, with `choices` or `numberedQuestions` when it has an answer card |
 | `thinking` | Thinking | Claude's thinking text, shown collapsed |
 | `tool` | Tool | a tool call with `tool` and maybe `diff` |
 | `permission` | Permission | a tool approval request; `request` set |
@@ -111,6 +111,7 @@ Every POST must send `Idempotency-Key: <16-64 chars of [A-Za-z0-9_-]>`, a new ra
 | `rejectPlan` | `plan` | `text`: optional feedback sent to Claude |
 | `answer` | `question` | `answers` (see below) |
 | `choice` | `assistant` item with open `choices` | `index` |
+| `answerQuestions` | `assistant` item with `numberedQuestionsOpen` | `planAnswers` (by `numberedQuestions` ID) |
 | `rotate` | `rotate` | |
 | `dismiss` | `rotate` | |
 
@@ -204,6 +205,18 @@ Assistant items with a choice card add:
 ```
 
 `choicesOpen` is true only while the desktop would still accept a click (the latest message, unanswered).
+
+An assistant reply that ends with several numbered questions and has at least one selectable answer carries `numberedQuestions` and `numberedQuestionsOpen`. The questions appear in reply order. `id` is a 1-based position encoded as a string for sending answers. `num` is the original number shown to the user. Each `kind` is `single` or `text`. `recommended` is an option index or `-1` when no option is recommended.
+
+```json
+{
+  "numberedQuestions": [
+    {"id": "1", "num": "4", "text": "Which report?", "kind": "single", "options": ["Use the latest report.", "Use the full report."], "recommended": -1},
+    {"id": "2", "num": "6", "text": "What else should I check?", "kind": "text", "options": [], "recommended": -1}
+  ],
+  "numberedQuestionsOpen": true
+}
+```
 
 ### Request (on `permission`, `question`, `plan`, `rotate` items)
 
@@ -393,11 +406,13 @@ Body, one of:
 {"requestId": "req_01...", "action": "allow"}
 {"requestId": "req_02...", "action": "answer", "answers": {"Which layout?": ["Split"]}}
 {"requestId": "seq:640", "action": "approvePlan"}
-{"seq": 902, "action": "choice", "index": 1}
+{"seq": 901, "action": "choice", "index": 1}
+{"seq": 902, "action": "answerQuestions", "planAnswers": {"1": 0, "2": "Check the timing."}}
 ```
 
 - `answers`: question text -> chosen labels. A label not among the options is sent as the free-text "Other" answer. Every question of the request must be answered.
 - `choice` uses the assistant item's `seq` and the option `index`.
+- `answerQuestions` uses the assistant item's `seq` and sends all replies together. Supply a zero-based index for each `single` question and a string for each `text` question you want to answer. For the card above, the body is `{"seq":902,"action":"answerQuestions","planAnswers":{"1":0,"2":"Check the timing."}}`. An answered or superseded card returns `409 stale`.
 
 Response: `{"v": 1, "item": {...}}` with the updated Item. `409 stale` when the request is not pending any more (answered on the desktop or another phone).
 

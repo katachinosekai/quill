@@ -45,8 +45,8 @@ type writeBody struct {
 	// approvePlan: index into the plan item's request.approval.options; a
 	// stop option is rejectPlan
 	ApprovalChoice *int `json:"approvalChoice"`
-	// approvePlan: answers to request.questions by id ("yes"/"no", option
-	// index, option indexes, or text)
+	// approvePlan or answerQuestions: answers by question ID ("yes"/"no",
+	// option index, option indexes, or text)
 	PlanAnswers map[string]json.RawMessage `json:"planAnswers"`
 	// approvePlan: also turn auto-approve on for the session (autoapprove.go)
 	KeepApproving bool    `json:"keepApproving"`
@@ -352,6 +352,9 @@ func (a *phoneAPI) answer(s *deskSession, in writeBody) (map[string]any, *apiErr
 			return nil, badReq("choice needs an assistant item seq and an index")
 		}
 		text, _ := chat.SplitSources(it.Text)
+		if _, qs := multiChoiceQs(text); len(qs) > 0 {
+			return nil, badReq("use answerQuestions to answer the numbered questions together")
+		}
 		_, opts, ok := parseChoices(text[strings.LastIndex(text, "\n")+1:])
 		if !ok {
 			return nil, badReq("this message has no choices")
@@ -363,6 +366,32 @@ func (a *phoneAPI) answer(s *deskSession, in writeBody) (map[string]any, *apiErr
 			return nil, badReq("index out of range")
 		}
 		d.pickChoice(s, it, choiceReply(*in.Index, opts[*in.Index]))
+	case "answerQuestions":
+		if it.Kind != chat.Assistant {
+			return nil, badReq("answerQuestions needs a numbered assistant reply")
+		}
+		if it != openSessionChoiceItem(s) || !d.canAnswer(s) {
+			return nil, stale("the numbered questions are no longer available to answer")
+		}
+		if s.shouldQueue() || d.blockAttachedEndSend(s) {
+			return nil, &apiErr{http.StatusConflict, "blocked", "the session cannot take these answers right now"}
+		}
+		text, _ := chat.SplitSources(it.Text)
+		_, qs := multiChoiceQs(text)
+		if len(qs) == 0 {
+			return nil, badReq("this message has no numbered answer card")
+		}
+		reply, err := parseNumberedQuestionAnswers(qs, in.PlanAnswers)
+		if err != nil {
+			return nil, badReq(err.Error())
+		}
+		if len(reply) > apiTextMax {
+			return nil, &apiErr{http.StatusRequestEntityTooLarge, "too_large", "answers over 32 KiB"}
+		}
+		if !d.deliverTurn(s, reply, s.steerCodexMessage()) {
+			return nil, &apiErr{http.StatusConflict, "send_failed", "the session could not send these answers"}
+		}
+		d.chatFor(s, []*chat.Item{it})
 	case "rotate", "dismiss":
 		if it.Kind != chat.Rotate {
 			return nil, badReq(in.Action + " needs a rotate item")
